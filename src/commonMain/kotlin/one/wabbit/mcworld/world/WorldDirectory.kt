@@ -1,9 +1,8 @@
 package one.wabbit.mcworld.world
 
 import kotlinx.io.files.Path
-import one.wabbit.filesystem.FileHandle
 import one.wabbit.filesystem.Filesystem
-import one.wabbit.filesystem.OpenOptions
+import one.wabbit.filesystem.ReadableFileHandle
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
 import one.wabbit.mcworld.WorldDataFormatException
@@ -203,10 +202,10 @@ private fun readWholeFileIfPresent(path: Path): ByteArray? {
     if (!Filesystem.exists(path)) {
         return null
     }
-    return Filesystem.open(path, OpenOptions.readOnly()).use(::readAllBytes)
+    return Filesystem.openReadOnly(path).use(::readAllBytes)
 }
 
-private fun readAllBytes(handle: FileHandle): ByteArray {
+private fun readAllBytes(handle: ReadableFileHandle): ByteArray {
     val size = handle.size()
     require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: ${handle.path}" }
     val bytes = ByteArray(size.toInt())

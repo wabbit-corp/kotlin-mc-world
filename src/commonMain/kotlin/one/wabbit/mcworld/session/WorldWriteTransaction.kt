@@ -3,8 +3,8 @@ package one.wabbit.mcworld.session
 import kotlinx.io.files.Path
 import one.wabbit.filesystem.CapabilitySupport
 import one.wabbit.filesystem.EntryType
+import one.wabbit.filesystem.FileHandle
 import one.wabbit.filesystem.Filesystem
-import one.wabbit.filesystem.OpenOptions
 import one.wabbit.filesystem.ReplaceDurability
 import one.wabbit.filesystem.SyncMode
 import one.wabbit.filesystem.FileRangeLock
@@ -679,7 +679,7 @@ private fun copyFileIfPresent(
 ) {
     val bytes = readWholeFileIfPresent(source) ?: return
     pathParentOf(target)?.let(Filesystem::createDirectories)
-    Filesystem.open(target, OpenOptions.writeOnly(create = true, truncateExisting = true)).use { handle ->
+    Filesystem.openWriteOnly(target, create = true, truncateExisting = true).use { handle ->
         handle.writeFullyAt(0L, bytes)
         handle.truncate(bytes.size.toLong())
         handle.sync(SyncMode.FULL)
@@ -690,7 +690,7 @@ private fun readWholeFileIfPresent(path: Path): ByteArray? {
     if (!Filesystem.exists(path)) {
         return null
     }
-    return Filesystem.open(path, OpenOptions.readOnly()).use { handle ->
+    return Filesystem.openReadOnly(path).use { handle ->
         val size = handle.size()
         require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: $path" }
         val bytes = ByteArray(size.toInt())
@@ -759,7 +759,7 @@ private fun directWriteBytes(
     bytes: ByteArray,
 ) {
     pathParentOf(path)?.let(Filesystem::createDirectories)
-    Filesystem.open(path, OpenOptions.writeOnly(create = true, truncateExisting = true)).use { handle ->
+    Filesystem.openWriteOnly(path, create = true, truncateExisting = true).use { handle ->
         handle.writeFullyAt(0L, bytes)
         handle.truncate(bytes.size.toLong())
     }
@@ -779,7 +779,7 @@ internal inline fun <T> withWorldWriteLock(
     val lockPath = pathChildOf(worldRoot, WORLD_LOCK_FILE_NAME)
     pathParentOf(lockPath)?.let(Filesystem::createDirectories)
     val created = !Filesystem.exists(lockPath)
-    return Filesystem.open(lockPath, OpenOptions.readWrite(create = true)).use { handle ->
+    return Filesystem.openReadWrite(lockPath, create = true).use { handle ->
         handle.lock(kind = LockKind.EXCLUSIVE).use<FileRangeLock, T> {
             if (created) {
                 handle.sync(SyncMode.FULL)
@@ -809,7 +809,7 @@ private fun reserveJournalSequence(journalBase: Path): Long {
     val sequencePath = pathChildOf(journalBase, JOURNAL_SEQUENCE_FILE_NAME)
     var created = false
     val reserved =
-        Filesystem.open(sequencePath, OpenOptions.readWrite(create = true)).use { handle ->
+        Filesystem.openReadWrite(sequencePath, create = true).use { handle ->
             handle.lock().use {
                 val size = handle.size()
                 if (size == 0L) {

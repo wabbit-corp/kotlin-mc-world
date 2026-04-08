@@ -5,7 +5,7 @@ import one.wabbit.compression.Compression
 import one.wabbit.compression.CompressionFormat
 import one.wabbit.filesystem.FileHandle
 import one.wabbit.filesystem.Filesystem
-import one.wabbit.filesystem.OpenOptions
+import one.wabbit.filesystem.ReadableFileHandle
 import one.wabbit.filesystem.SyncMode
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
@@ -246,7 +246,7 @@ class RegionBlobStore(
             return RegionHeader.empty()
         }
 
-        return Filesystem.open(path, OpenOptions.readOnly()).use { handle ->
+        return Filesystem.openReadOnly(path).use { handle ->
             readHeader(handle)
         }
     }
@@ -256,7 +256,7 @@ class RegionBlobStore(
             return null
         }
 
-        return Filesystem.open(path, OpenOptions.readOnly()).use { handle ->
+        return Filesystem.openReadOnly(path).use { handle ->
             val header = readHeader(handle)
             val entry = header.entryAt(local)
             if (!entry.isPresent) {
@@ -349,7 +349,7 @@ class RegionBlobStore(
     ) {
         ensureParentDirectories()
 
-        Filesystem.open(path, OpenOptions.readWrite(create = true)).use { handle ->
+        Filesystem.openReadWrite(path, create = true).use { handle ->
             ensureInitialized(handle)
             val header = readHeader(handle)
             val sectorMap = buildSectorMap(handle, header)
@@ -422,7 +422,7 @@ class RegionBlobStore(
             return
         }
 
-        Filesystem.open(path, OpenOptions.readWrite()).use { handle ->
+        Filesystem.openReadWrite(path).use { handle ->
             val header = readHeader(handle)
             val previousEntry = header.entryAt(local)
             if (!previousEntry.isPresent) {
@@ -521,7 +521,7 @@ class RegionBlobStore(
     }
 
     private fun resolveActualSectorCount(
-        handle: FileHandle,
+        handle: ReadableFileHandle,
         location: RegionLocation,
         fileSize: Long,
     ): Int {
@@ -584,7 +584,7 @@ class RegionBlobStore(
     }
 
     private fun isExternalChunk(
-        handle: FileHandle,
+        handle: ReadableFileHandle,
         location: RegionLocation,
     ): Boolean {
         val marker = ByteArray(5)
@@ -595,7 +595,7 @@ class RegionBlobStore(
         return RegionChunkEncoding.decode(marker[4])?.external == true
     }
 
-    private fun readHeader(handle: FileHandle): RegionHeader {
+    private fun readHeader(handle: ReadableFileHandle): RegionHeader {
         val size = handle.size()
         if (size == 0L) {
             return RegionHeader.empty()
@@ -682,7 +682,7 @@ private fun createExternalStubBytes(compression: RegionCompression): ByteArray {
 }
 
 private fun readWholeFile(path: Path): ByteArray =
-    Filesystem.open(path, OpenOptions.readOnly()).use { handle ->
+    Filesystem.openReadOnly(path).use { handle ->
         val size = handle.size()
         require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: $path" }
         val bytes = ByteArray(size.toInt())
