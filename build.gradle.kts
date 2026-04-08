@@ -148,6 +148,10 @@ kotlin {
             dependencies {
                 implementation("one.wabbit:kotlin-nbt:1.0.1")
 
+                implementation("one.wabbit:kotlin-compression:0.1.0")
+
+                implementation("one.wabbit:kotlin-filesystem:0.1.0")
+
             }
 
         }
