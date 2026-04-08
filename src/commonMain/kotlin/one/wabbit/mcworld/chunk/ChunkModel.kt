@@ -201,6 +201,24 @@ data class PaletteContainer<T>(
     init {
         require(palette.isNotEmpty()) { "PaletteContainer palette must not be empty" }
         require(logicalSize > 0) { "PaletteContainer logicalSize must be positive" }
+        require(rawPaletteTags.isEmpty() || rawPaletteTags.size == palette.size) {
+            "PaletteContainer rawPaletteTags must be empty or match palette size ${palette.size}, got ${rawPaletteTags.size}"
+        }
+        if (storage == null) {
+            require(palette.size == 1) {
+                "PaletteContainer without packed storage must have exactly one palette entry, got ${palette.size}"
+            }
+        } else {
+            require(storage.size == logicalSize) {
+                "PaletteContainer storage size ${storage.size} must equal logical size $logicalSize"
+            }
+            for (index in 0 until logicalSize) {
+                val paletteIndex = storage.get(index)
+                require(paletteIndex in palette.indices) {
+                    "PaletteContainer storage index $paletteIndex at logical index $index is outside palette size ${palette.size}"
+                }
+            }
+        }
     }
 
     operator fun get(index: Int): T {
@@ -242,6 +260,10 @@ data class PackedIndexStorage(
     init {
         require(size > 0) { "PackedIndexStorage size must be positive" }
         require(bitsPerEntry in 1..32) { "PackedIndexStorage bitsPerEntry must be in [1, 32], got $bitsPerEntry" }
+        val expectedLongCount = packedLongCount(size, bitsPerEntry)
+        require(data.size == expectedLongCount) {
+            "PackedIndexStorage data must contain exactly $expectedLongCount longs for size=$size bitsPerEntry=$bitsPerEntry, got ${data.size}"
+        }
     }
 
     operator fun get(index: Int): Int {
@@ -444,11 +466,23 @@ private val DEFAULT_AIR_BLOCK_STATE =
         rawTag = compoundTagOf("Name" to stringTagOf("minecraft:air")),
     )
 
-class MutablePaletteContainer<T>(
+class MutablePaletteContainer<T> private constructor(
     private val original: PaletteContainer<T>?,
     private val uniformLogicalSize: Int?,
     val minimumBitsPerEntry: Int,
 ) {
+    init {
+        require(minimumBitsPerEntry in 1..32) {
+            "MutablePaletteContainer minimumBitsPerEntry must be in [1, 32], got $minimumBitsPerEntry"
+        }
+        require((original == null) != (uniformLogicalSize == null)) {
+            "MutablePaletteContainer must have exactly one logical source"
+        }
+        if (uniformLogicalSize != null) {
+            require(uniformLogicalSize > 0) { "MutablePaletteContainer uniformLogicalSize must be positive" }
+        }
+    }
+
     private var mutablePalette: MutableList<T>? = null
     private var mutableIndices: IntArray? = null
     private var dirty: Boolean = false
@@ -568,7 +602,7 @@ class MutablePaletteContainer<T>(
                         preservedUnknownFields = emptyMap(),
                         rawPaletteTags = emptyList(),
                     ),
-                uniformLogicalSize = logicalSize,
+                uniformLogicalSize = null,
                 minimumBitsPerEntry = minimumBitsPerEntry,
             )
     }
@@ -606,6 +640,11 @@ private fun packIndices(
     }
     return longs
 }
+
+private fun packedLongCount(
+    size: Int,
+    bitsPerEntry: Int,
+): Int = (((size.toLong() * bitsPerEntry.toLong()) + 63L) / 64L).toInt()
 
 private fun nullableByteArrayContentEquals(
     left: ByteArray?,
