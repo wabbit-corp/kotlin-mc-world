@@ -1,7 +1,10 @@
 package one.wabbit.mcworld.entity
 
 import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.IntTag
+import one.wabbit.nbt.ListTag
+import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.StringTag
 import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intArrayTagOf
@@ -63,5 +66,23 @@ class EntityCodecTest {
         assertEquals(4, (roundTrip.entities[0]["Age"] as? IntTag)?.value)
         assertNotNull(roundTrip.preservedUnknownTopLevelFields["custom_root"])
     }
-}
 
+    @Test
+    fun `entity chunk round trip preserves position list encoding and absent entities`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Position" to listTagOf(intTagOf(5), intTagOf(-1)),
+                "custom_root" to stringTagOf("keep-me"),
+            )
+
+        val decoded = EntityChunkCodec.decode(root)
+        val encodedRoot = NBTSerialization.fromByteArray(EntityChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+        val roundTrip = EntityChunkCodec.decodeNamedChunkNbt(EntityChunkCodec.encodeNamedChunkNbt(decoded))
+
+        assertEquals(ChunkCoordinate(5, -1), roundTrip.chunkCoordinate)
+        assertEquals("keep-me", (roundTrip.preservedUnknownTopLevelFields["custom_root"] as? StringTag)?.value)
+        assertEquals(true, encodedRoot["Position"] is ListTag<*>)
+        assertEquals(false, "Entities" in encodedRoot)
+    }
+}

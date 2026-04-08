@@ -34,17 +34,31 @@ object EntityChunkCodec {
         root: CompoundTag,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): EntityChunkDataEnvelope {
-        val position = decodeChunkCoordinate(root["Position"])
-        val dataVersion = root.getInt("DataVersion")
+        val consumedKeys = linkedSetOf<String>()
+        val dataVersionTag = root["DataVersion"]
+        val dataVersion = (dataVersionTag as? one.wabbit.nbt.IntTag)?.value
+        if (dataVersionTag is one.wabbit.nbt.IntTag) {
+            consumedKeys += "DataVersion"
+        }
         compatibility.validateDataVersion(dataVersion, "Entity chunk")
+        val positionTag = root["Position"]
+        val position = decodeChunkCoordinate(positionTag)
+        consumedKeys += "Position"
+        val entitiesTag = root["Entities"]
+        val entities = root.getList<CompoundTag>("Entities").orEmpty()
+        val rawEntitiesTag =
+            (entitiesTag as? ListTag<*>)
+                ?.takeIf { it.elementType == TagType.Compound }
+        if (rawEntitiesTag != null) {
+            consumedKeys += "Entities"
+        }
         return EntityChunkDataEnvelope(
             chunkCoordinate = position,
             dataVersion = dataVersion,
-            entities = root.getList<CompoundTag>("Entities").orEmpty(),
-            preservedUnknownTopLevelFields =
-                root.value.filterKeys {
-                    it !in setOf("DataVersion", "Position", "Entities")
-                },
+            entities = entities,
+            preservedUnknownTopLevelFields = root.value.filterKeys { it !in consumedKeys },
+            rawPositionTag = positionTag,
+            rawEntitiesTag = rawEntitiesTag,
         )
     }
 
@@ -56,8 +70,14 @@ object EntityChunkCodec {
         val values = LinkedHashMap<String, Tag>()
         values.putAll(chunk.preservedUnknownTopLevelFields)
         chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) } ?: values.remove("DataVersion")
-        values["Position"] = intArrayTagOf(intArrayOf(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z))
-        values["Entities"] = compoundListTag(chunk.entities)
+        values["Position"] = encodeChunkCoordinate(chunk.chunkCoordinate, chunk.rawPositionTag)
+        if (shouldReuseEntitiesTag(chunk.entities, chunk.rawEntitiesTag)) {
+            values["Entities"] = chunk.rawEntitiesTag ?: compoundListTag(chunk.entities)
+        } else if (chunk.entities.isNotEmpty() || chunk.rawEntitiesTag != null) {
+            values["Entities"] = compoundListTag(chunk.entities)
+        } else {
+            values.remove("Entities")
+        }
         return compoundTagOf(values.toList())
     }
 
@@ -77,6 +97,28 @@ object EntityChunkCodec {
 
         require(ints.size >= 2) { "Entity chunk Position must contain at least 2 integers" }
         return ChunkCoordinate(ints[0], ints[1])
+    }
+
+    private fun encodeChunkCoordinate(
+        coordinate: ChunkCoordinate,
+        rawTag: Tag?,
+    ): Tag =
+        if (rawTag != null && decodeChunkCoordinate(rawTag) == coordinate) {
+            rawTag
+        } else {
+            intArrayTagOf(intArrayOf(coordinate.x, coordinate.z))
+        }
+
+    private fun shouldReuseEntitiesTag(
+        entities: List<CompoundTag>,
+        rawTag: Tag?,
+    ): Boolean {
+        val rawList = rawTag as? ListTag<*> ?: return false
+        if (rawList.elementType != TagType.Compound) {
+            return false
+        }
+        @Suppress("UNCHECKED_CAST")
+        return (rawList.value as List<CompoundTag>) == entities
     }
 
     private fun compoundListTag(values: List<CompoundTag>): ListTag<CompoundTag> =

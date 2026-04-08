@@ -2,8 +2,10 @@ package one.wabbit.mcworld.poi
 
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.nbt.ByteTag
-import one.wabbit.nbt.IntTag
 import one.wabbit.nbt.CompoundTag
+import one.wabbit.nbt.IntTag
+import one.wabbit.nbt.ListTag
+import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.StringTag
 import one.wabbit.nbt.byteTagOf
 import one.wabbit.nbt.compoundTagOf
@@ -163,5 +165,39 @@ class PoiCodecTest {
         assertEquals(listOf(0), roundTrip.sections.map { it.y })
         assertEquals("keep-key", (roundTrip.preservedUnknownSectionEntries["future_meta"] as? StringTag)?.value)
         assertEquals("keep-value", (roundTrip.preservedUnknownSectionEntries["2"] as? StringTag)?.value)
+    }
+
+    @Test
+    fun `poi round trip preserves omitted defaults and list position encoding`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Sections" to
+                    compoundTagOf(
+                        "0" to
+                            compoundTagOf(
+                                "Records" to
+                                    listTagOf(
+                                        compoundTagOf(
+                                            "pos" to listTagOf(intTagOf(16), intTagOf(63), intTagOf(31)),
+                                            "type" to stringTagOf("minecraft:home"),
+                                        ),
+                                    ),
+                            ),
+                    ),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(1, 1))
+        val encodedBytes = PoiChunkCodec.encodeNamedChunkNbt(decoded)
+        val roundTrip = PoiChunkCodec.decodeNamedChunkNbt(encodedBytes, decoded.chunkCoordinate)
+        val encodedRoot = NBTSerialization.fromByteArray(encodedBytes) as CompoundTag
+        val encodedSection = ((encodedRoot["Sections"] as CompoundTag)["0"] as CompoundTag)
+        val encodedRecord = ((encodedSection["Records"] as ListTag<*>).value.single()) as CompoundTag
+
+        assertEquals(false, "Valid" in encodedSection)
+        assertEquals(false, "free_tickets" in encodedRecord)
+        assertEquals(true, encodedRecord["pos"] is ListTag<*>)
+        assertEquals(false, roundTrip.section(0)?.isValid)
+        assertEquals(0, roundTrip.section(0)?.records?.single()?.freeTickets)
     }
 }

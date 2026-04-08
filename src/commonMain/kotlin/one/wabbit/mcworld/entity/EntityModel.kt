@@ -9,5 +9,6 @@ data class EntityChunkDataEnvelope(
     val dataVersion: Int?,
     val entities: List<CompoundTag>,
     val preservedUnknownTopLevelFields: Map<String, Tag>,
+    val rawPositionTag: Tag? = null,
+    val rawEntitiesTag: Tag? = null,
 )
-

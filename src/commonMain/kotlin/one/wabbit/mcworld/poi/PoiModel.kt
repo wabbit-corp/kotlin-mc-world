@@ -18,6 +18,8 @@ data class PoiSectionData(
     val isValid: Boolean,
     val records: List<PoiRecordData>,
     val preservedUnknownFields: Map<String, Tag>,
+    val rawValidTag: Tag? = null,
+    val rawRecordsTag: Tag? = null,
 )
 
 data class PoiRecordData(
@@ -25,6 +27,8 @@ data class PoiRecordData(
     val typeId: String,
     val freeTickets: Int,
     val preservedUnknownFields: Map<String, Tag>,
+    val rawPositionTag: Tag? = null,
+    val rawFreeTicketsTag: Tag? = null,
 )
 
 data class BlockPosition(

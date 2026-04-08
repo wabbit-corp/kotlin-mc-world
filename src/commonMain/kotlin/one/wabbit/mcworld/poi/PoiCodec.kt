@@ -40,9 +40,17 @@ object PoiChunkCodec {
         chunkCoordinate: ChunkCoordinate,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): PoiChunkDataEnvelope {
-        val dataVersion = root.getInt("DataVersion")
+        val consumedTopLevelKeys = linkedSetOf<String>()
+        val dataVersionTag = root["DataVersion"]
+        val dataVersion = (dataVersionTag as? one.wabbit.nbt.IntTag)?.value
+        if (dataVersionTag is one.wabbit.nbt.IntTag) {
+            consumedTopLevelKeys += "DataVersion"
+        }
         compatibility.validateDataVersion(dataVersion, "POI chunk")
         val sectionsTag = root["Sections"] as? CompoundTag
+        if (sectionsTag != null) {
+            consumedTopLevelKeys += "Sections"
+        }
         val sections = ArrayList<PoiSectionData>()
         val preservedUnknownSectionEntries = LinkedHashMap<String, Tag>()
         sectionsTag?.value?.forEach { (key, value) ->
@@ -57,7 +65,13 @@ object PoiChunkCodec {
                     y = y,
                     isValid = ((section["Valid"] as? ByteTag)?.value?.toInt() ?: 0) != 0,
                     records = decodeRecords(section.getList<CompoundTag>("Records").orEmpty()),
-                    preservedUnknownFields = section.value.filterKeys { it !in setOf("Valid", "Records") },
+                    preservedUnknownFields =
+                        section.value.filterKeys {
+                            (it != "Valid" || section["Valid"] !is ByteTag) &&
+                                (it != "Records" || section.getList<CompoundTag>("Records") == null)
+                        },
+                    rawValidTag = section["Valid"]?.takeIf { it is ByteTag },
+                    rawRecordsTag = section["Records"]?.takeIf { it is ListTag<*> && it.elementType == TagType.Compound },
                 )
         }
 
@@ -65,7 +79,7 @@ object PoiChunkCodec {
             chunkCoordinate = chunkCoordinate,
             dataVersion = dataVersion,
             sections = sections.sortedBy { it.y },
-            preservedUnknownTopLevelFields = root.value.filterKeys { it !in setOf("DataVersion", "Sections") },
+            preservedUnknownTopLevelFields = root.value.filterKeys { it !in consumedTopLevelKeys },
             preservedUnknownSectionEntries = preservedUnknownSectionEntries,
         )
     }
@@ -89,28 +103,54 @@ object PoiChunkCodec {
 
     private fun decodeRecords(records: List<CompoundTag>): List<PoiRecordData> =
         records.map { record ->
+            val freeTicketsTag = record["free_tickets"]
             PoiRecordData(
                 position = decodeBlockPosition(record["pos"]),
                 typeId = (record["type"] as? StringTag)?.value ?: throw IllegalArgumentException("POI record type must be a TAG_String"),
-                freeTickets = record.getInt("free_tickets") ?: 0,
-                preservedUnknownFields = record.value.filterKeys { it !in setOf("pos", "type", "free_tickets") },
+                freeTickets = (freeTicketsTag as? one.wabbit.nbt.IntTag)?.value ?: 0,
+                preservedUnknownFields =
+                    record.value.filterKeys {
+                        it != "pos" &&
+                            it != "type" &&
+                            (it != "free_tickets" || freeTicketsTag !is one.wabbit.nbt.IntTag)
+                    },
+                rawPositionTag = record["pos"],
+                rawFreeTicketsTag = freeTicketsTag?.takeIf { it is one.wabbit.nbt.IntTag },
             )
         }
 
     private fun encodeSection(section: PoiSectionData): CompoundTag {
         val values = LinkedHashMap<String, Tag>()
         values.putAll(section.preservedUnknownFields)
-        values["Valid"] = if (section.isValid) byteTagOf(1) else byteTagOf(0)
-        values["Records"] = compoundListTag(section.records.map(::encodeRecord))
+        if (shouldReuseValidTag(section.isValid, section.rawValidTag)) {
+            values["Valid"] = section.rawValidTag ?: byteTagOf(if (section.isValid) 1 else 0)
+        } else if (section.isValid || section.rawValidTag != null) {
+            values["Valid"] = byteTagOf(if (section.isValid) 1 else 0)
+        } else {
+            values.remove("Valid")
+        }
+        if (shouldReuseRecordsTag(section.records, section.rawRecordsTag)) {
+            values["Records"] = section.rawRecordsTag ?: compoundListTag(section.records.map(::encodeRecord))
+        } else if (section.records.isNotEmpty() || section.rawRecordsTag != null) {
+            values["Records"] = compoundListTag(section.records.map(::encodeRecord))
+        } else {
+            values.remove("Records")
+        }
         return compoundTagOf(values.toList())
     }
 
     private fun encodeRecord(record: PoiRecordData): CompoundTag {
         val values = LinkedHashMap<String, Tag>()
         values.putAll(record.preservedUnknownFields)
-        values["pos"] = intArrayTagOf(intArrayOf(record.position.x, record.position.y, record.position.z))
+        values["pos"] = encodeBlockPosition(record.position, record.rawPositionTag)
         values["type"] = stringTagOf(record.typeId)
-        values["free_tickets"] = intTagOf(record.freeTickets)
+        if (shouldReuseFreeTicketsTag(record.freeTickets, record.rawFreeTicketsTag)) {
+            values["free_tickets"] = record.rawFreeTicketsTag ?: intTagOf(record.freeTickets)
+        } else if (record.freeTickets != 0 || record.rawFreeTicketsTag != null) {
+            values["free_tickets"] = intTagOf(record.freeTickets)
+        } else {
+            values.remove("free_tickets")
+        }
         return compoundTagOf(values.toList())
     }
 
@@ -130,6 +170,39 @@ object PoiChunkCodec {
         require(ints.size >= 3) { "POI record pos must contain at least 3 integers" }
         return BlockPosition(ints[0], ints[1], ints[2])
     }
+
+    private fun encodeBlockPosition(
+        position: BlockPosition,
+        rawTag: Tag?,
+    ): Tag =
+        if (rawTag != null && decodeBlockPosition(rawTag) == position) {
+            rawTag
+        } else {
+            intArrayTagOf(intArrayOf(position.x, position.y, position.z))
+        }
+
+    private fun shouldReuseValidTag(
+        isValid: Boolean,
+        rawTag: Tag?,
+    ): Boolean = rawTag is ByteTag && (((rawTag.value.toInt()) != 0) == isValid)
+
+    private fun shouldReuseRecordsTag(
+        records: List<PoiRecordData>,
+        rawTag: Tag?,
+    ): Boolean {
+        val rawList = rawTag as? ListTag<*> ?: return false
+        if (rawList.elementType != TagType.Compound) {
+            return false
+        }
+        @Suppress("UNCHECKED_CAST")
+        val rawRecords = decodeRecords(rawList.value as List<CompoundTag>)
+        return rawRecords == records
+    }
+
+    private fun shouldReuseFreeTicketsTag(
+        freeTickets: Int,
+        rawTag: Tag?,
+    ): Boolean = (rawTag as? one.wabbit.nbt.IntTag)?.value == freeTickets
 
     private fun compoundListTag(values: List<CompoundTag>): ListTag<CompoundTag> =
         ListTag(TagType.Compound, values.toMutableList())
