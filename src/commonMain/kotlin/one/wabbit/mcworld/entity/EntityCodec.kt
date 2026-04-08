@@ -1,0 +1,86 @@
+package one.wabbit.mcworld.entity
+
+import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.mcworld.compat.WorldCompatibilityProfile
+import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
+import one.wabbit.nbt.CompoundTag
+import one.wabbit.nbt.IntArrayTag
+import one.wabbit.nbt.ListTag
+import one.wabbit.nbt.NBTSerialization
+import one.wabbit.nbt.Tag
+import one.wabbit.nbt.TagType
+import one.wabbit.nbt.compoundTagOf
+import one.wabbit.nbt.intArrayTagOf
+import one.wabbit.nbt.intTagOf
+
+object EntityChunkCodec {
+    fun decodeNamedChunkNbt(
+        bytes: ByteArray,
+        compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
+    ): EntityChunkDataEnvelope {
+        val root =
+            NBTSerialization.fromByteArray(bytes) as? CompoundTag
+                ?: throw IllegalArgumentException("Named entity chunk NBT root must be a TAG_Compound")
+        return decode(root, compatibility)
+    }
+
+    fun encodeNamedChunkNbt(
+        chunk: EntityChunkDataEnvelope,
+        rootName: String = "entities",
+        compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
+    ): ByteArray = encode(chunk, compatibility).toByteArray(rootName)
+
+    fun decode(
+        root: CompoundTag,
+        compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
+    ): EntityChunkDataEnvelope {
+        val position = decodeChunkCoordinate(root["Position"])
+        val dataVersion = root.getInt("DataVersion")
+        compatibility.validateDataVersion(dataVersion, "Entity chunk")
+        return EntityChunkDataEnvelope(
+            chunkCoordinate = position,
+            dataVersion = dataVersion,
+            entities = root.getList<CompoundTag>("Entities").orEmpty(),
+            preservedUnknownTopLevelFields =
+                root.value.filterKeys {
+                    it !in setOf("DataVersion", "Position", "Entities")
+                },
+        )
+    }
+
+    fun encode(
+        chunk: EntityChunkDataEnvelope,
+        compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
+    ): CompoundTag {
+        compatibility.validateDataVersion(chunk.dataVersion, "Entity chunk")
+        val values = LinkedHashMap<String, Tag>()
+        values.putAll(chunk.preservedUnknownTopLevelFields)
+        chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) } ?: values.remove("DataVersion")
+        values["Position"] = intArrayTagOf(intArrayOf(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z))
+        values["Entities"] = compoundListTag(chunk.entities)
+        return compoundTagOf(values.toList())
+    }
+
+    private fun decodeChunkCoordinate(tag: Tag?): ChunkCoordinate {
+        val ints =
+            when (tag) {
+                is IntArrayTag -> tag.value
+                is ListTag<*> ->
+                    tag.value.map {
+                        when (it) {
+                            is one.wabbit.nbt.IntTag -> it.value
+                            else -> error("Unsupported Position list entry type ${it.type.name}")
+                        }
+                    }.toIntArray()
+                else -> null
+            } ?: throw IllegalArgumentException("Entity chunk Position must be an int array or int list")
+
+        require(ints.size >= 2) { "Entity chunk Position must contain at least 2 integers" }
+        return ChunkCoordinate(ints[0], ints[1])
+    }
+
+    private fun compoundListTag(values: List<CompoundTag>): ListTag<CompoundTag> =
+        ListTag(TagType.Compound, values.toMutableList())
+
+    private fun <T> List<T>?.orEmpty(): List<T> = this ?: emptyList()
+}

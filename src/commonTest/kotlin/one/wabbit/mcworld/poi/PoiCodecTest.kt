@@ -1,0 +1,133 @@
+package one.wabbit.mcworld.poi
+
+import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.nbt.ByteTag
+import one.wabbit.nbt.IntTag
+import one.wabbit.nbt.CompoundTag
+import one.wabbit.nbt.StringTag
+import one.wabbit.nbt.byteTagOf
+import one.wabbit.nbt.compoundTagOf
+import one.wabbit.nbt.intArrayTagOf
+import one.wabbit.nbt.intTagOf
+import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.stringTagOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+class PoiCodecTest {
+    @Test
+    fun `poi chunk codec decodes sections and preserves unknown data`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Sections" to
+                    compoundTagOf(
+                        "-1" to
+                            compoundTagOf(
+                                "Valid" to byteTagOf(1),
+                                "Records" to
+                                    listTagOf(
+                                        compoundTagOf(
+                                            "pos" to intArrayTagOf(intArrayOf(16, 63, 31)),
+                                            "type" to stringTagOf("minecraft:home"),
+                                            "free_tickets" to intTagOf(1),
+                                            "custom_record" to stringTagOf("keep-me"),
+                                        ),
+                                    ),
+                                "custom_section" to intTagOf(9),
+                            ),
+                    ),
+                "custom_root" to stringTagOf("keep-root"),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(1, 1))
+        val section = decoded.section(-1)
+        assertNotNull(section)
+        val record = section.records.single()
+
+        assertEquals(4189, decoded.dataVersion)
+        assertEquals(true, section.isValid)
+        assertEquals(BlockPosition(16, 63, 31), record.position)
+        assertEquals("minecraft:home", record.typeId)
+        assertEquals(1, record.freeTickets)
+        assertEquals("keep-root", (decoded.preservedUnknownTopLevelFields["custom_root"] as? StringTag)?.value)
+        assertEquals(9, (section.preservedUnknownFields["custom_section"] as? IntTag)?.value)
+        assertEquals("keep-me", (record.preservedUnknownFields["custom_record"] as? StringTag)?.value)
+    }
+
+    @Test
+    fun `poi chunk codec round trips encoded data`() {
+        val original =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(1, 1),
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 0,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(16, 64, 20),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = mapOf("record_extra" to byteTagOf(1)),
+                                    ),
+                                ),
+                            preservedUnknownFields = mapOf("section_extra" to stringTagOf("keep")),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = mapOf("root_extra" to stringTagOf("keep-root")),
+            )
+
+        val roundTrip =
+            PoiChunkCodec.decodeNamedChunkNbt(
+                PoiChunkCodec.encodeNamedChunkNbt(original),
+                original.chunkCoordinate,
+            )
+
+        val section = roundTrip.section(0)
+        assertNotNull(section)
+        val record = section.records.single()
+
+        assertEquals(original.chunkCoordinate, roundTrip.chunkCoordinate)
+        assertEquals(original.dataVersion, roundTrip.dataVersion)
+        assertEquals(true, section.isValid)
+        assertEquals(BlockPosition(16, 64, 20), record.position)
+        assertEquals("minecraft:home", record.typeId)
+        assertEquals(1, record.freeTickets)
+        assertNotNull(roundTrip.preservedUnknownTopLevelFields["root_extra"])
+        assertEquals("keep", (section.preservedUnknownFields["section_extra"] as? StringTag)?.value)
+        assertEquals(1, (record.preservedUnknownFields["record_extra"] as? ByteTag)?.value)
+    }
+
+    @Test
+    fun `missing or wrong typed valid flag decodes as false`() {
+        val missingValid =
+            compoundTagOf(
+                "Sections" to
+                    compoundTagOf(
+                        "0" to compoundTagOf("Records" to listTagOf<CompoundTag>()),
+                    ),
+            )
+        val wrongTypedValid =
+            compoundTagOf(
+                "Sections" to
+                    compoundTagOf(
+                        "1" to
+                            compoundTagOf(
+                                "Valid" to stringTagOf("yes"),
+                                "Records" to listTagOf<CompoundTag>(),
+                            ),
+                    ),
+            )
+
+        val missingDecoded = PoiChunkCodec.decode(missingValid, ChunkCoordinate(0, 0))
+        val wrongTypedDecoded = PoiChunkCodec.decode(wrongTypedValid, ChunkCoordinate(0, 0))
+
+        assertEquals(false, missingDecoded.section(0)?.isValid)
+        assertEquals(false, wrongTypedDecoded.section(1)?.isValid)
+    }
+}

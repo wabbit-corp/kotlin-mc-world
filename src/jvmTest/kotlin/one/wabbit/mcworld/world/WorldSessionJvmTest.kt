@@ -1,0 +1,152 @@
+package one.wabbit.mcworld.world
+
+import java.nio.file.Files
+import kotlinx.io.files.Path
+import one.wabbit.mcworld.chunk.ChunkCodec
+import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.mcworld.entity.EntityChunkDataEnvelope
+import one.wabbit.mcworld.poi.BlockPosition
+import one.wabbit.mcworld.poi.PoiChunkDataEnvelope
+import one.wabbit.mcworld.poi.PoiRecordData
+import one.wabbit.mcworld.poi.PoiSectionData
+import one.wabbit.mcworld.region.RegionCoordinate
+import one.wabbit.mcworld.session.WorldSession
+import one.wabbit.nbt.CompoundTag
+import one.wabbit.nbt.Compression
+import one.wabbit.nbt.NBTSerialization
+import one.wabbit.nbt.StringTag
+import one.wabbit.nbt.compoundTagOf
+import one.wabbit.nbt.intTagOf
+import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.stringTagOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class WorldSessionJvmTest {
+    @Test
+    fun `world directory reads writes and discovers world storage`() {
+        val tempDir = Files.createTempDirectory("mcworld-world")
+        val world = WorldDirectory(Path(tempDir.toString()))
+
+        val firstLevelDat =
+            compoundTagOf(
+                "Data" to compoundTagOf("LevelName" to stringTagOf("First")),
+            )
+        val secondLevelDat =
+            compoundTagOf(
+                "Data" to compoundTagOf("LevelName" to stringTagOf("Second")),
+            )
+
+        world.writeLevelDat(firstLevelDat, createOldBackup = true)
+        world.writeLevelDat(secondLevelDat, createOldBackup = true)
+
+        assertEquals("Second", world.readLevelDat()?.dataField("LevelName"))
+        assertEquals(
+            "First",
+            (NBTSerialization.fromCompressedByteArray(Compression.GZIP, Files.readAllBytes(tempDir.resolve("level.dat_old"))) as CompoundTag)
+                .dataField("LevelName"),
+        )
+
+        world.writePlayerData("player-one", compoundTagOf("Health" to intTagOf(20)))
+        assertEquals(listOf("player-one"), world.listPlayerIds())
+        assertEquals(20, world.readPlayerData("player-one")?.getInt("Health"))
+
+        Files.createDirectories(tempDir.resolve("DIM-1").resolve("region"))
+
+        val customDimension = DimensionId("example", "moons/alpha")
+        val customSession = WorldSession(world).dimension(customDimension)
+        customSession.dimension.writeSavedData("villages", compoundTagOf("seen" to intTagOf(3)))
+
+        val decodedChunk =
+            ChunkCodec.decodeNamedChunkNbt(
+                compoundTagOf(
+                    "DataVersion" to intTagOf(4189),
+                    "Status" to stringTagOf("minecraft:full"),
+                    "xPos" to intTagOf(40),
+                    "zPos" to intTagOf(-2),
+                    "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+                ).toByteArray("chunk"),
+            )
+        customSession.writeChunk(decodedChunk, timestampSeconds = 321)
+
+        assertEquals(3, customSession.dimension.readSavedData("villages")?.getInt("seen"))
+        assertEquals(listOf("villages"), customSession.dimension.listSavedDataNames())
+
+        val roundTrip = customSession.readChunk(ChunkCoordinate(40, -2))
+        assertNotNull(roundTrip)
+        assertEquals("minecraft:full", roundTrip.status)
+        assertEquals(listOf(RegionCoordinate(1, -1)), customSession.listRegions())
+
+        val discovered = world.discoverDimensions()
+        assertTrue(DimensionId.OVERWORLD in discovered)
+        assertTrue(DimensionId.THE_NETHER in discovered)
+        assertTrue(customDimension in discovered)
+    }
+
+    @Test
+    fun `world session reads and writes entity and poi chunks`() {
+        val tempDir = Files.createTempDirectory("mcworld-entity-poi")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = session.dimension(DimensionId.OVERWORLD)
+
+        val entityChunk =
+            EntityChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(3, -1),
+                dataVersion = 4189,
+                entities =
+                    listOf(
+                        compoundTagOf(
+                            "id" to stringTagOf("minecraft:villager"),
+                            "CustomName" to stringTagOf("Bob"),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = mapOf("entity_chunk_extra" to stringTagOf("keep")),
+            )
+        overworld.writeEntityChunk(entityChunk, timestampSeconds = 111)
+
+        val poiChunk =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(3, -1),
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 4,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(49, 70, -12),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = mapOf("poi_record_extra" to stringTagOf("keep")),
+                                    ),
+                                ),
+                            preservedUnknownFields = mapOf("poi_section_extra" to stringTagOf("keep")),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = mapOf("poi_chunk_extra" to stringTagOf("keep")),
+            )
+        overworld.writePoiChunk(poiChunk, timestampSeconds = 222)
+
+        val readEntity = overworld.readEntityChunk(ChunkCoordinate(3, -1))
+        assertNotNull(readEntity)
+        assertEquals(4189, readEntity.dataVersion)
+        assertEquals("minecraft:villager", readEntity.entities.single().getString("id"))
+        assertEquals("keep", (readEntity.preservedUnknownTopLevelFields["entity_chunk_extra"] as? StringTag)?.value)
+        assertEquals(listOf(RegionCoordinate(0, -1)), overworld.entities().listRegions())
+
+        val readPoi = overworld.readPoiChunk(ChunkCoordinate(3, -1))
+        assertNotNull(readPoi)
+        assertEquals(4189, readPoi.dataVersion)
+        assertEquals("minecraft:home", readPoi.sections.single().records.single().typeId)
+        assertEquals(BlockPosition(49, 70, -12), readPoi.sections.single().records.single().position)
+        assertEquals("keep", (readPoi.preservedUnknownTopLevelFields["poi_chunk_extra"] as? StringTag)?.value)
+        assertEquals(listOf(RegionCoordinate(0, -1)), overworld.poi().listRegions())
+    }
+}
+
+private fun CompoundTag.dataField(name: String): String? =
+    (getMap("Data")?.get(name) as? StringTag)?.value

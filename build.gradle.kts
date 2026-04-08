@@ -111,7 +111,7 @@ kotlin {
     }
 
     androidLibrary {
-        namespace = "one.wabbit.mca"
+        namespace = "one.wabbit.mcworld"
         compileSdk = 34
         minSdk = 26
     }

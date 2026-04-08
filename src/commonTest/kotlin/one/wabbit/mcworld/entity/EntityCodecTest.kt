@@ -1,0 +1,67 @@
+package one.wabbit.mcworld.entity
+
+import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.nbt.IntTag
+import one.wabbit.nbt.StringTag
+import one.wabbit.nbt.compoundTagOf
+import one.wabbit.nbt.intArrayTagOf
+import one.wabbit.nbt.intTagOf
+import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.stringTagOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+
+class EntityCodecTest {
+    @Test
+    fun `entity chunk codec decodes known fields and preserves unknown data`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Position" to intArrayTagOf(intArrayOf(5, -3)),
+                "Entities" to
+                    listTagOf(
+                        compoundTagOf(
+                            "id" to stringTagOf("minecraft:cow"),
+                            "Health" to intTagOf(10),
+                        ),
+                    ),
+                "custom_root" to stringTagOf("keep-me"),
+            )
+
+        val decoded = EntityChunkCodec.decode(root)
+
+        assertEquals(ChunkCoordinate(5, -3), decoded.chunkCoordinate)
+        assertEquals(4189, decoded.dataVersion)
+        assertEquals(1, decoded.entities.size)
+        assertEquals("minecraft:cow", (decoded.entities[0]["id"] as? StringTag)?.value)
+        assertEquals("keep-me", (decoded.preservedUnknownTopLevelFields["custom_root"] as? StringTag)?.value)
+    }
+
+    @Test
+    fun `entity chunk codec round trips encoded data`() {
+        val original =
+            EntityChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(-2, 7),
+                dataVersion = 4189,
+                entities =
+                    listOf(
+                        compoundTagOf(
+                            "id" to stringTagOf("minecraft:sheep"),
+                            "Age" to intTagOf(4),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = mapOf("custom_root" to stringTagOf("keep-me")),
+            )
+
+        val roundTrip = EntityChunkCodec.decodeNamedChunkNbt(EntityChunkCodec.encodeNamedChunkNbt(original))
+
+        assertEquals(original.chunkCoordinate, roundTrip.chunkCoordinate)
+        assertEquals(original.dataVersion, roundTrip.dataVersion)
+        assertEquals(original.entities.size, roundTrip.entities.size)
+        assertEquals("minecraft:sheep", (roundTrip.entities[0]["id"] as? StringTag)?.value)
+        assertEquals(4, (roundTrip.entities[0]["Age"] as? IntTag)?.value)
+        assertNotNull(roundTrip.preservedUnknownTopLevelFields["custom_root"])
+    }
+}
+
