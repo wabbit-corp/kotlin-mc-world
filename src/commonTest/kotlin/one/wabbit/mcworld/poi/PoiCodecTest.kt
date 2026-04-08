@@ -130,4 +130,38 @@ class PoiCodecTest {
         assertEquals(false, missingDecoded.section(0)?.isValid)
         assertEquals(false, wrongTypedDecoded.section(1)?.isValid)
     }
+
+    @Test
+    fun `decode preserves unknown and wrong typed sections entries`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Sections" to
+                    compoundTagOf(
+                        "0" to
+                            compoundTagOf(
+                                "Valid" to byteTagOf(1),
+                                "Records" to listTagOf<CompoundTag>(),
+                            ),
+                        "future_meta" to stringTagOf("keep-key"),
+                        "2" to stringTagOf("keep-value"),
+                    ),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(0, 0))
+
+        assertEquals(listOf(0), decoded.sections.map { it.y })
+        assertEquals("keep-key", (decoded.preservedUnknownSectionEntries["future_meta"] as? StringTag)?.value)
+        assertEquals("keep-value", (decoded.preservedUnknownSectionEntries["2"] as? StringTag)?.value)
+
+        val roundTrip =
+            PoiChunkCodec.decodeNamedChunkNbt(
+                PoiChunkCodec.encodeNamedChunkNbt(decoded),
+                decoded.chunkCoordinate,
+            )
+
+        assertEquals(listOf(0), roundTrip.sections.map { it.y })
+        assertEquals("keep-key", (roundTrip.preservedUnknownSectionEntries["future_meta"] as? StringTag)?.value)
+        assertEquals("keep-value", (roundTrip.preservedUnknownSectionEntries["2"] as? StringTag)?.value)
+    }
 }

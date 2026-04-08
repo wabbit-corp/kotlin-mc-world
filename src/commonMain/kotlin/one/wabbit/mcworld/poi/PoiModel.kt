@@ -8,6 +8,7 @@ data class PoiChunkDataEnvelope(
     val dataVersion: Int?,
     val sections: List<PoiSectionData>,
     val preservedUnknownTopLevelFields: Map<String, Tag>,
+    val preservedUnknownSectionEntries: Map<String, Tag> = emptyMap(),
 ) {
     fun section(y: Int): PoiSectionData? = sections.firstOrNull { it.y == y }
 }
@@ -31,4 +32,3 @@ data class BlockPosition(
     val y: Int,
     val z: Int,
 )
-

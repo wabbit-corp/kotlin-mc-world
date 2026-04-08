@@ -43,26 +43,30 @@ object PoiChunkCodec {
         val dataVersion = root.getInt("DataVersion")
         compatibility.validateDataVersion(dataVersion, "POI chunk")
         val sectionsTag = root["Sections"] as? CompoundTag
-        val sections =
-            sectionsTag
-                ?.value
-                ?.mapNotNull { (key, value) ->
-                    val y = key.toIntOrNull() ?: return@mapNotNull null
-                    val section = value as? CompoundTag ?: return@mapNotNull null
-                    PoiSectionData(
-                        y = y,
-                        isValid = ((section["Valid"] as? ByteTag)?.value?.toInt() ?: 0) != 0,
-                        records = decodeRecords(section.getList<CompoundTag>("Records").orEmpty()),
-                        preservedUnknownFields = section.value.filterKeys { it !in setOf("Valid", "Records") },
-                    )
-                }?.sortedBy { it.y }
-                ?: emptyList()
+        val sections = ArrayList<PoiSectionData>()
+        val preservedUnknownSectionEntries = LinkedHashMap<String, Tag>()
+        sectionsTag?.value?.forEach { (key, value) ->
+            val y = key.toIntOrNull()
+            val section = value as? CompoundTag
+            if (y == null || section == null) {
+                preservedUnknownSectionEntries[key] = value
+                return@forEach
+            }
+            sections +=
+                PoiSectionData(
+                    y = y,
+                    isValid = ((section["Valid"] as? ByteTag)?.value?.toInt() ?: 0) != 0,
+                    records = decodeRecords(section.getList<CompoundTag>("Records").orEmpty()),
+                    preservedUnknownFields = section.value.filterKeys { it !in setOf("Valid", "Records") },
+                )
+        }
 
         return PoiChunkDataEnvelope(
             chunkCoordinate = chunkCoordinate,
             dataVersion = dataVersion,
-            sections = sections,
+            sections = sections.sortedBy { it.y },
             preservedUnknownTopLevelFields = root.value.filterKeys { it !in setOf("DataVersion", "Sections") },
+            preservedUnknownSectionEntries = preservedUnknownSectionEntries,
         )
     }
 
@@ -74,12 +78,12 @@ object PoiChunkCodec {
         val values = LinkedHashMap<String, Tag>()
         values.putAll(chunk.preservedUnknownTopLevelFields)
         chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) } ?: values.remove("DataVersion")
-        values["Sections"] =
-            compoundTagOf(
-                chunk.sections.sortedBy { it.y }.map { section ->
-                    section.y.toString() to encodeSection(section)
-                },
-            )
+        val sectionValues = LinkedHashMap<String, Tag>()
+        sectionValues.putAll(chunk.preservedUnknownSectionEntries)
+        for (section in chunk.sections.sortedBy { it.y }) {
+            sectionValues[section.y.toString()] = encodeSection(section)
+        }
+        values["Sections"] = compoundTagOf(sectionValues.toList())
         return compoundTagOf(values.toList())
     }
 
