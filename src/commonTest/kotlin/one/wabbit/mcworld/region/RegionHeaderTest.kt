@@ -47,4 +47,15 @@ class RegionHeaderTest {
         assertFalse(RegionLocation.EMPTY.isPresent)
         assertTrue(RegionLocation(2, 1).isPresent)
     }
+
+    @Test
+    fun `region chunk payload uses structural equality and hash codes`() {
+        val left = RegionChunkPayload(RegionCompression.ZLIB, byteArrayOf(1, 2, 3))
+        val right = RegionChunkPayload(RegionCompression.ZLIB, byteArrayOf(1, 2, 3))
+
+        assertEquals(left, right)
+        assertEquals(left.hashCode(), right.hashCode())
+        assertEquals(1, linkedSetOf(left, right).size)
+        assertTrue(linkedMapOf(left to "value").containsKey(right))
+    }
 }

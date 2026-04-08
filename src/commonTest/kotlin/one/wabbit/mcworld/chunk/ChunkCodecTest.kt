@@ -16,6 +16,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ChunkCodecTest {
     @Test
@@ -357,6 +358,72 @@ class ChunkCodecTest {
         val blockStates = firstSection["block_states"] as CompoundTag
         val paletteEntry = ((blockStates["palette"] as ListTag<*>).value.first()) as CompoundTag
         assertEquals(5, (paletteEntry["Properties"] as? one.wabbit.nbt.IntTag)?.value)
+    }
+
+    @Test
+    fun `array backed chunk values use structural equality and hash codes`() {
+        val blockStates =
+            PaletteContainer(
+                palette = listOf(BlockStateRef("minecraft:stone", emptyMap(), emptyMap(), compoundTagOf("Name" to stringTagOf("minecraft:stone")))),
+                storage = PackedIndexStorage(size = 4, bitsPerEntry = 1, data = longArrayOf(0L)),
+                logicalSize = 4,
+                preservedUnknownFields = emptyMap(),
+                rawPaletteTags = emptyList(),
+            )
+        val leftSection =
+            ChunkSection(
+                y = 0,
+                blockStates = blockStates,
+                biomes = null,
+                blockLight = byteArrayOf(1, 2, 3),
+                skyLight = byteArrayOf(4, 5, 6),
+                preservedUnknownFields = emptyMap(),
+            )
+        val rightSection =
+            ChunkSection(
+                y = 0,
+                blockStates =
+                    blockStates.copy(
+                        storage = PackedIndexStorage(size = 4, bitsPerEntry = 1, data = longArrayOf(0L)),
+                    ),
+                biomes = null,
+                blockLight = byteArrayOf(1, 2, 3),
+                skyLight = byteArrayOf(4, 5, 6),
+                preservedUnknownFields = emptyMap(),
+            )
+
+        assertEquals(leftSection, rightSection)
+        assertEquals(leftSection.hashCode(), rightSection.hashCode())
+
+        val leftChunk =
+            ChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(1, 2),
+                dataVersion = 4189,
+                status = "minecraft:full",
+                minSectionY = 0,
+                lastUpdateTime = 1L,
+                inhabitedTime = 2L,
+                lightCorrect = true,
+                sections = listOf(leftSection),
+                heightmaps = linkedMapOf("WORLD_SURFACE" to longArrayOf(1L, 2L, 3L)),
+                blockEntities = emptyList(),
+                entities = emptyList(),
+                structures = null,
+                blendingData = null,
+                belowZeroRetrogen = null,
+                upgradeData = null,
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+        val rightChunk =
+            leftChunk.copy(
+                sections = listOf(rightSection),
+                heightmaps = linkedMapOf("WORLD_SURFACE" to longArrayOf(1L, 2L, 3L)),
+            )
+
+        assertEquals(leftChunk, rightChunk)
+        assertEquals(leftChunk.hashCode(), rightChunk.hashCode())
+        assertEquals(1, linkedSetOf(leftChunk, rightChunk).size)
+        assertTrue(linkedMapOf(leftChunk to "value").containsKey(rightChunk))
     }
 
     @Test

@@ -69,6 +69,20 @@ data class RegionChunkPayload(
     val compression: RegionCompression,
     val bytes: ByteArray,
 ) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is RegionChunkPayload) return false
+
+        return compression == other.compression &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = compression.hashCode()
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+
     fun decompressedBytes(): ByteArray = compression.decompress(bytes)
 
     companion object {

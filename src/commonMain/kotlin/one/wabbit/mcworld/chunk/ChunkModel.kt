@@ -30,6 +30,50 @@ data class ChunkDataEnvelope(
 ) {
     fun section(y: Int): ChunkSection? = sections.firstOrNull { it.y == y }
 
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChunkDataEnvelope) return false
+
+        return chunkCoordinate == other.chunkCoordinate &&
+            dataVersion == other.dataVersion &&
+            status == other.status &&
+            minSectionY == other.minSectionY &&
+            lastUpdateTime == other.lastUpdateTime &&
+            inhabitedTime == other.inhabitedTime &&
+            lightCorrect == other.lightCorrect &&
+            sections == other.sections &&
+            heightmaps.contentEquals(other.heightmaps) &&
+            blockEntities == other.blockEntities &&
+            entities == other.entities &&
+            structures == other.structures &&
+            blendingData == other.blendingData &&
+            belowZeroRetrogen == other.belowZeroRetrogen &&
+            upgradeData == other.upgradeData &&
+            preservedUnknownTopLevelFields == other.preservedUnknownTopLevelFields &&
+            preservedUnknownHeightmapFields == other.preservedUnknownHeightmapFields
+    }
+
+    override fun hashCode(): Int {
+        var result = chunkCoordinate.hashCode()
+        result = 31 * result + dataVersion.hashCode()
+        result = 31 * result + status.hashCode()
+        result = 31 * result + minSectionY.hashCode()
+        result = 31 * result + lastUpdateTime.hashCode()
+        result = 31 * result + inhabitedTime.hashCode()
+        result = 31 * result + lightCorrect.hashCode()
+        result = 31 * result + sections.hashCode()
+        result = 31 * result + heightmaps.contentHashCode()
+        result = 31 * result + blockEntities.hashCode()
+        result = 31 * result + entities.hashCode()
+        result = 31 * result + structures.hashCode()
+        result = 31 * result + blendingData.hashCode()
+        result = 31 * result + belowZeroRetrogen.hashCode()
+        result = 31 * result + upgradeData.hashCode()
+        result = 31 * result + preservedUnknownTopLevelFields.hashCode()
+        result = 31 * result + preservedUnknownHeightmapFields.hashCode()
+        return result
+    }
+
     fun toMutable(): MutableChunkDataEnvelope =
         MutableChunkDataEnvelope(
             chunkCoordinate = chunkCoordinate,
@@ -66,6 +110,30 @@ data class ChunkSection(
     val preservedUnknownFields: Map<String, Tag>,
     val rawYTag: Tag? = null,
 ) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ChunkSection) return false
+
+        return y == other.y &&
+            blockStates == other.blockStates &&
+            biomes == other.biomes &&
+            nullableByteArrayContentEquals(blockLight, other.blockLight) &&
+            nullableByteArrayContentEquals(skyLight, other.skyLight) &&
+            preservedUnknownFields == other.preservedUnknownFields &&
+            rawYTag == other.rawYTag
+    }
+
+    override fun hashCode(): Int {
+        var result = y
+        result = 31 * result + blockStates.hashCode()
+        result = 31 * result + biomes.hashCode()
+        result = 31 * result + nullableByteArrayContentHashCode(blockLight)
+        result = 31 * result + nullableByteArrayContentHashCode(skyLight)
+        result = 31 * result + preservedUnknownFields.hashCode()
+        result = 31 * result + rawYTag.hashCode()
+        return result
+    }
+
     fun toMutable(): MutableChunkSection =
         MutableChunkSection(
             y = y,
@@ -155,6 +223,22 @@ data class PackedIndexStorage(
     val bitsPerEntry: Int,
     val data: LongArray,
 ) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PackedIndexStorage) return false
+
+        return size == other.size &&
+            bitsPerEntry == other.bitsPerEntry &&
+            data.contentEquals(other.data)
+    }
+
+    override fun hashCode(): Int {
+        var result = size
+        result = 31 * result + bitsPerEntry
+        result = 31 * result + data.contentHashCode()
+        return result
+    }
+
     init {
         require(size > 0) { "PackedIndexStorage size must be positive" }
         require(bitsPerEntry in 1..32) { "PackedIndexStorage bitsPerEntry must be in [1, 32], got $bitsPerEntry" }
@@ -521,4 +605,37 @@ private fun packIndices(
         }
     }
     return longs
+}
+
+private fun nullableByteArrayContentEquals(
+    left: ByteArray?,
+    right: ByteArray?,
+): Boolean =
+    when {
+        left === right -> true
+        left == null || right == null -> false
+        else -> left.contentEquals(right)
+    }
+
+private fun nullableByteArrayContentHashCode(value: ByteArray?): Int = value?.contentHashCode() ?: 0
+
+private fun Map<String, LongArray>.contentEquals(other: Map<String, LongArray>): Boolean {
+    if (size != other.size) {
+        return false
+    }
+    for ((key, value) in entries) {
+        val otherValue = other[key] ?: return false
+        if (!value.contentEquals(otherValue)) {
+            return false
+        }
+    }
+    return true
+}
+
+private fun Map<String, LongArray>.contentHashCode(): Int {
+    var result = 0
+    for ((key, value) in entries) {
+        result += key.hashCode() xor value.contentHashCode()
+    }
+    return result
 }
