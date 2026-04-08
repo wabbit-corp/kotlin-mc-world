@@ -10,7 +10,9 @@ import one.wabbit.filesystem.SyncMode
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
 import one.wabbit.filesystem.writeFullyAt
+import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.mcworld.chunk.ChunkCodec
+import one.wabbit.mcworld.chunk.ChunkDecodeException
 import one.wabbit.mcworld.chunk.ChunkDataEnvelope
 import one.wabbit.mcworld.chunk.MutableChunkDataEnvelope
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
@@ -231,7 +233,8 @@ class RegionHeader private constructor(
 
 class RegionFormatException(
     message: String,
-) : IllegalArgumentException(message)
+    cause: Throwable? = null,
+) : McWorldFormatException(message, cause)
 
 class RegionBlobStore(
     val region: RegionCoordinate,
@@ -316,10 +319,19 @@ class RegionBlobStore(
     ): ChunkDataEnvelope? {
         val stored = readChunk(local) ?: return null
         compatibility.validateReadCompression(stored.payload.compression, "Chunk slot ${local.index} in $path")
-        val decoded = ChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
+        val decoded =
+            try {
+                ChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
+            } catch (e: ChunkDecodeException) {
+                throw RegionFormatException("Failed to decode chunk slot ${local.index} in $path", e)
+            } catch (e: IllegalArgumentException) {
+                throw RegionFormatException("Failed to decode chunk slot ${local.index} in $path", e)
+            }
         val expectedCoordinate = region.globalChunkOf(local)
-        require(decoded.chunkCoordinate == expectedCoordinate) {
-            "Chunk at slot ${local.index} in $path decoded as (${decoded.chunkCoordinate.x}, ${decoded.chunkCoordinate.z}) instead of (${expectedCoordinate.x}, ${expectedCoordinate.z})"
+        if (decoded.chunkCoordinate != expectedCoordinate) {
+            throw RegionFormatException(
+                "Chunk at slot ${local.index} in $path decoded as (${decoded.chunkCoordinate.x}, ${decoded.chunkCoordinate.z}) instead of (${expectedCoordinate.x}, ${expectedCoordinate.z})",
+            )
         }
         return decoded
     }

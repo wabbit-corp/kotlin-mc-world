@@ -1,5 +1,6 @@
 package one.wabbit.mcworld.chunk
 
+import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.Tag
 import one.wabbit.nbt.compoundTagOf
@@ -7,7 +8,8 @@ import one.wabbit.nbt.stringTagOf
 
 class ChunkDecodeException(
     message: String,
-) : IllegalArgumentException(message)
+    cause: Throwable? = null,
+) : McWorldFormatException(message, cause)
 
 data class ChunkDataEnvelope(
     val chunkCoordinate: ChunkCoordinate,

@@ -1,5 +1,6 @@
 package one.wabbit.mcworld.compat
 
+import one.wabbit.mcworld.McWorldException
 import one.wabbit.mcworld.region.RegionCompression
 
 enum class FutureDataVersionBehavior {
@@ -13,7 +14,8 @@ enum class UnknownFieldHandling {
 
 class WorldCompatibilityException(
     message: String,
-) : IllegalArgumentException(message)
+    cause: Throwable? = null,
+) : McWorldException(message, cause)
 
 data class WorldCompatibilityProfile(
     val id: String,

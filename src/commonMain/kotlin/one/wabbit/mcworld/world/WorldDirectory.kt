@@ -6,6 +6,7 @@ import one.wabbit.filesystem.Filesystem
 import one.wabbit.filesystem.OpenOptions
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
+import one.wabbit.mcworld.WorldDataFormatException
 import one.wabbit.mcworld.internal.path.pathChildOf
 import one.wabbit.mcworld.internal.path.pathFileName
 import one.wabbit.mcworld.internal.path.pathRelativeTo
@@ -178,9 +179,14 @@ private fun looksLikeDimensionRoot(path: Path): Boolean =
 
 private fun readCompressedCompound(path: Path): CompoundTag? {
     val bytes = readWholeFileIfPresent(path) ?: return null
-    val tag = NBTSerialization.fromCompressedByteArray(NbtCompression.GZIP, bytes)
+    val tag =
+        try {
+            NBTSerialization.fromCompressedByteArray(NbtCompression.GZIP, bytes)
+        } catch (e: IllegalArgumentException) {
+            throw WorldDataFormatException("Failed to decode compressed NBT data at $path", e)
+        }
     return tag as? CompoundTag
-        ?: throw IllegalArgumentException("Expected a TAG_Compound in $path, got ${tag.type.name}")
+        ?: throw WorldDataFormatException("Expected a TAG_Compound in $path, got ${tag.type.name}")
 }
 
 private fun writeCompressedCompound(

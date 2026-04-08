@@ -138,7 +138,7 @@ class RegionBlobStoreJvmTest {
             timestampSeconds = 123L,
         )
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<RegionFormatException> {
             store.readDecodedChunk(RegionLocalChunkPosition(4, 9))
         }
     }

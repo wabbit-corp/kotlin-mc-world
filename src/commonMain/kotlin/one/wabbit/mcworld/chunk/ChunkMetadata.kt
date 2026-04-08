@@ -1,8 +1,10 @@
 package one.wabbit.mcworld.chunk
 
+import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
 import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
 import one.wabbit.nbt.NBTScan
+import one.wabbit.nbt.NbtScanException
 import one.wabbit.nbt.nbtSelection
 
 data class ChunkMetadata(
@@ -15,7 +17,8 @@ data class ChunkMetadata(
 
 class ChunkMetadataScanException(
     message: String,
-) : IllegalArgumentException(message)
+    cause: Throwable? = null,
+) : McWorldFormatException(message, cause)
 
 object ChunkMetadataScanner {
     private val chunkSelection =
@@ -44,7 +47,14 @@ object ChunkMetadataScanner {
         bytes: ByteArray,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): ChunkMetadata {
-        val selected = NBTScan.selectNamed(bytes, chunkSelection)
+        val selected =
+            try {
+                NBTScan.selectNamed(bytes, chunkSelection)
+            } catch (e: NbtScanException) {
+                throw ChunkMetadataScanException("Failed to scan named chunk NBT", e)
+            } catch (e: IllegalArgumentException) {
+                throw ChunkMetadataScanException("Failed to scan named chunk NBT", e)
+            }
         val level = selected.compound("Level")
         val dataVersion = selected.intLike("DataVersion").toExactIntOrNull("DataVersion")
         compatibility.validateDataVersion(dataVersion, "Chunk")

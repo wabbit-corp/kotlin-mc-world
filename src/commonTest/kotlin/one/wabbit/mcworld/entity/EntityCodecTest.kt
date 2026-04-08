@@ -13,6 +13,7 @@ import one.wabbit.nbt.listTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class EntityCodecTest {
@@ -84,5 +85,20 @@ class EntityCodecTest {
         assertEquals("keep-me", (roundTrip.preservedUnknownTopLevelFields["custom_root"] as? StringTag)?.value)
         assertEquals(true, encodedRoot["Position"] is ListTag<*>)
         assertEquals(false, "Entities" in encodedRoot)
+    }
+
+    @Test
+    fun `entity chunk decode throws a coherent format exception for malformed input`() {
+        assertFailsWith<EntityChunkDecodeException> {
+            EntityChunkCodec.decodeNamedChunkNbt(stringTagOf("nope").toByteArray("entities"))
+        }
+
+        assertFailsWith<EntityChunkDecodeException> {
+            EntityChunkCodec.decode(
+                compoundTagOf(
+                    "Position" to stringTagOf("bad"),
+                ),
+            )
+        }
     }
 }

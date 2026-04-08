@@ -3,6 +3,7 @@ package one.wabbit.mcworld.session
 import java.nio.file.Files
 import kotlinx.io.files.Path
 import one.wabbit.filesystem.Filesystem
+import one.wabbit.mcworld.WorldJournalFormatException
 import one.wabbit.mcworld.chunk.ChunkCodec
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.entity.EntityChunkDataEnvelope
@@ -273,10 +274,30 @@ class WorldWriteTransactionJvmTest {
         )
         Filesystem.atomicReplaceBytes(child(readyTx, "READY"), ByteArray(0))
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<WorldJournalFormatException> {
             session.recoverJournaledTransactions()
         }
         assertFalse(Files.exists(outside))
+        assertTrue(Filesystem.exists(readyTx))
+    }
+
+    @Test
+    fun `recovery rejects malformed journal manifests with a format exception`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-bad-journal")
+        val root = Path(tempDir.toString())
+        val session = WorldSession(WorldDirectory(root))
+
+        val journalBase = child(root, ".mcworld-journal")
+        val readyTx = child(journalBase, "tx-ready")
+        Filesystem.atomicReplaceBytes(
+            child(readyTx, "journal.txt"),
+            "NOT-A-MCWORLD-JOURNAL".encodeToByteArray(),
+        )
+        Filesystem.atomicReplaceBytes(child(readyTx, "READY"), ByteArray(0))
+
+        assertFailsWith<WorldJournalFormatException> {
+            session.recoverJournaledTransactions()
+        }
         assertTrue(Filesystem.exists(readyTx))
     }
 }

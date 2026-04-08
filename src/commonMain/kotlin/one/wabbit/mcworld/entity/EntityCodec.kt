@@ -1,5 +1,6 @@
 package one.wabbit.mcworld.entity
 
+import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
 import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
@@ -13,14 +14,23 @@ import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intArrayTagOf
 import one.wabbit.nbt.intTagOf
 
+class EntityChunkDecodeException(
+    message: String,
+    cause: Throwable? = null,
+) : McWorldFormatException(message, cause)
+
 object EntityChunkCodec {
     fun decodeNamedChunkNbt(
         bytes: ByteArray,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): EntityChunkDataEnvelope {
         val root =
-            NBTSerialization.fromByteArray(bytes) as? CompoundTag
-                ?: throw IllegalArgumentException("Named entity chunk NBT root must be a TAG_Compound")
+            try {
+                NBTSerialization.fromByteArray(bytes)
+            } catch (e: IllegalArgumentException) {
+                throw EntityChunkDecodeException("Failed to decode named entity chunk NBT", e)
+            } as? CompoundTag
+                ?: throw EntityChunkDecodeException("Named entity chunk NBT root must be a TAG_Compound")
         return decode(root, compatibility)
     }
 
@@ -89,13 +99,15 @@ object EntityChunkCodec {
                     tag.value.map {
                         when (it) {
                             is one.wabbit.nbt.IntTag -> it.value
-                            else -> error("Unsupported Position list entry type ${it.type.name}")
+                            else -> throw EntityChunkDecodeException("Unsupported Position list entry type ${it.type.name}")
                         }
                     }.toIntArray()
                 else -> null
-            } ?: throw IllegalArgumentException("Entity chunk Position must be an int array or int list")
+            } ?: throw EntityChunkDecodeException("Entity chunk Position must be an int array or int list")
 
-        require(ints.size >= 2) { "Entity chunk Position must contain at least 2 integers" }
+        if (ints.size < 2) {
+            throw EntityChunkDecodeException("Entity chunk Position must contain at least 2 integers")
+        }
         return ChunkCoordinate(ints[0], ints[1])
     }
 

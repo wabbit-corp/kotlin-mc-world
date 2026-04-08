@@ -1,5 +1,6 @@
 package one.wabbit.mcworld.poi
 
+import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
 import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
@@ -17,6 +18,11 @@ import one.wabbit.nbt.intArrayTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.stringTagOf
 
+class PoiChunkDecodeException(
+    message: String,
+    cause: Throwable? = null,
+) : McWorldFormatException(message, cause)
+
 object PoiChunkCodec {
     fun decodeNamedChunkNbt(
         bytes: ByteArray,
@@ -24,8 +30,12 @@ object PoiChunkCodec {
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): PoiChunkDataEnvelope {
         val root =
-            NBTSerialization.fromByteArray(bytes) as? CompoundTag
-                ?: throw IllegalArgumentException("Named poi chunk NBT root must be a TAG_Compound")
+            try {
+                NBTSerialization.fromByteArray(bytes)
+            } catch (e: IllegalArgumentException) {
+                throw PoiChunkDecodeException("Failed to decode named poi chunk NBT", e)
+            } as? CompoundTag
+                ?: throw PoiChunkDecodeException("Named poi chunk NBT root must be a TAG_Compound")
         return decode(root, chunkCoordinate, compatibility)
     }
 
@@ -106,7 +116,7 @@ object PoiChunkCodec {
             val freeTicketsTag = record["free_tickets"]
             PoiRecordData(
                 position = decodeBlockPosition(record["pos"]),
-                typeId = (record["type"] as? StringTag)?.value ?: throw IllegalArgumentException("POI record type must be a TAG_String"),
+                typeId = (record["type"] as? StringTag)?.value ?: throw PoiChunkDecodeException("POI record type must be a TAG_String"),
                 freeTickets = (freeTicketsTag as? one.wabbit.nbt.IntTag)?.value ?: 0,
                 preservedUnknownFields =
                     record.value.filterKeys {
@@ -162,12 +172,14 @@ object PoiChunkCodec {
                     tag.value.map {
                         when (it) {
                             is one.wabbit.nbt.IntTag -> it.value
-                            else -> error("Unsupported BlockPos list entry type ${it.type.name}")
+                            else -> throw PoiChunkDecodeException("Unsupported BlockPos list entry type ${it.type.name}")
                         }
                     }.toIntArray()
                 else -> null
-            } ?: throw IllegalArgumentException("POI record pos must be an int array or int list")
-        require(ints.size >= 3) { "POI record pos must contain at least 3 integers" }
+            } ?: throw PoiChunkDecodeException("POI record pos must be an int array or int list")
+        if (ints.size < 3) {
+            throw PoiChunkDecodeException("POI record pos must contain at least 3 integers")
+        }
         return BlockPosition(ints[0], ints[1], ints[2])
     }
 

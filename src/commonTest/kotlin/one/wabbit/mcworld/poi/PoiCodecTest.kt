@@ -15,6 +15,7 @@ import one.wabbit.nbt.listTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class PoiCodecTest {
@@ -199,5 +200,33 @@ class PoiCodecTest {
         assertEquals(true, encodedRecord["pos"] is ListTag<*>)
         assertEquals(false, roundTrip.section(0)?.isValid)
         assertEquals(0, roundTrip.section(0)?.records?.single()?.freeTickets)
+    }
+
+    @Test
+    fun `poi chunk decode throws a coherent format exception for malformed input`() {
+        assertFailsWith<PoiChunkDecodeException> {
+            PoiChunkCodec.decodeNamedChunkNbt(stringTagOf("nope").toByteArray("poi"), ChunkCoordinate(0, 0))
+        }
+
+        assertFailsWith<PoiChunkDecodeException> {
+            PoiChunkCodec.decode(
+                compoundTagOf(
+                    "Sections" to
+                        compoundTagOf(
+                            "0" to
+                                compoundTagOf(
+                                    "Records" to
+                                        listTagOf(
+                                            compoundTagOf(
+                                                "pos" to stringTagOf("bad"),
+                                                "type" to stringTagOf("minecraft:home"),
+                                            ),
+                                        ),
+                                ),
+                        ),
+                ),
+                ChunkCoordinate(0, 0),
+            )
+        }
     }
 }

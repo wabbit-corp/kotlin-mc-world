@@ -12,6 +12,7 @@ import one.wabbit.filesystem.LockKind
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
 import one.wabbit.filesystem.writeFullyAt
+import one.wabbit.mcworld.WorldJournalFormatException
 import one.wabbit.mcworld.chunk.ChunkCodec
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.chunk.ChunkDataEnvelope
@@ -727,7 +728,7 @@ internal fun recoverJournaledTransactions(world: WorldDirectory): WorldJournalRe
             val manifestPath = pathChildOf(txDirectory, JOURNAL_MANIFEST_FILE_NAME)
             val manifestBytes =
                 readWholeFileIfPresent(manifestPath)
-                    ?: throw IllegalStateException("Missing journal manifest in $txDirectory")
+                    ?: throw WorldJournalFormatException("Missing journal manifest in $txDirectory")
             val operations = parseJournalManifest(manifestBytes).map { it.toPreparedOperation(world, txDirectory) }
             for (operation in operations) {
                 when (operation) {
@@ -821,7 +822,7 @@ private fun reserveJournalSequence(journalBase: Path): Long {
                         val bytes = ByteArray(size.toInt())
                         handle.readFullyAt(0L, bytes)
                         bytes.decodeToString().trim().toLongOrNull()?.takeIf { it > 0L }
-                            ?: throw IllegalStateException("Invalid journal sequence counter in $sequencePath")
+                            ?: throw WorldJournalFormatException("Invalid journal sequence counter in $sequencePath")
                     }
                 val updatedBytes = (nextSequence + 1L).toString().encodeToByteArray()
                 handle.writeFullyAt(0L, updatedBytes)
@@ -879,8 +880,8 @@ private fun encodeJournalManifest(entries: List<JournalEntry>): ByteArray =
 
 private fun parseJournalManifest(bytes: ByteArray): List<JournalEntry> {
     val lines = bytes.decodeToString().lines()
-    require(lines.isNotEmpty() && lines.first() == JOURNAL_MANIFEST_HEADER) {
-        "Unsupported world journal manifest header"
+    if (lines.isEmpty() || lines.first() != JOURNAL_MANIFEST_HEADER) {
+        throw WorldJournalFormatException("Unsupported world journal manifest header")
     }
 
     return lines
@@ -890,16 +891,20 @@ private fun parseJournalManifest(bytes: ByteArray): List<JournalEntry> {
             val parts = splitJournalLine(line)
             when (parts.firstOrNull()) {
                 "replace" -> {
-                    require(parts.size == 3) { "Invalid replace journal entry: $line" }
+                    if (parts.size != 3) {
+                        throw WorldJournalFormatException("Invalid replace journal entry: $line")
+                    }
                     JournalEntry.Replace(parts[1], parts[2])
                 }
 
                 "delete" -> {
-                    require(parts.size == 2) { "Invalid delete journal entry: $line" }
+                    if (parts.size != 2) {
+                        throw WorldJournalFormatException("Invalid delete journal entry: $line")
+                    }
                     JournalEntry.Delete(parts[1])
                 }
 
-                else -> error("Unsupported world journal entry: $line")
+                else -> throw WorldJournalFormatException("Unsupported world journal entry: $line")
             }
         }
 }
@@ -911,15 +916,30 @@ private fun JournalEntry.toPreparedOperation(
     when (this) {
         is JournalEntry.Replace ->
             PreparedFileOperation.Replace(
-                target = resolveRelativePath(world.root, targetRelativePath),
+                target =
+                    try {
+                        resolveRelativePath(world.root, targetRelativePath)
+                    } catch (e: IllegalArgumentException) {
+                        throw WorldJournalFormatException("Journal target path escaped world root: $targetRelativePath", e)
+                    },
                 bytes =
-                    readWholeFileIfPresent(resolveRelativePath(txDirectory, payloadRelativePath))
-                        ?: throw IllegalStateException("Missing journal payload $payloadRelativePath in $txDirectory"),
+                    try {
+                        val payloadPath = resolveRelativePath(txDirectory, payloadRelativePath)
+                        readWholeFileIfPresent(payloadPath)
+                            ?: throw WorldJournalFormatException("Missing journal payload $payloadRelativePath in $txDirectory")
+                    } catch (e: IllegalArgumentException) {
+                        throw WorldJournalFormatException("Journal payload path escaped journal root: $payloadRelativePath", e)
+                    },
             )
 
         is JournalEntry.Delete ->
             PreparedFileOperation.Delete(
-                target = resolveRelativePath(world.root, targetRelativePath),
+                target =
+                    try {
+                        resolveRelativePath(world.root, targetRelativePath)
+                    } catch (e: IllegalArgumentException) {
+                        throw WorldJournalFormatException("Journal target path escaped world root: $targetRelativePath", e)
+                    },
             )
     }
 

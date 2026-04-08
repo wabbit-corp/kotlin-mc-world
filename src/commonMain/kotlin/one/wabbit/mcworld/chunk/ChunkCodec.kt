@@ -29,7 +29,11 @@ object ChunkCodec {
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): ChunkDataEnvelope {
         val root =
-            Tag.fromByteArray(bytes) as? CompoundTag
+            try {
+                Tag.fromByteArray(bytes)
+            } catch (e: IllegalArgumentException) {
+                throw ChunkDecodeException("Failed to decode named chunk NBT", e)
+            } as? CompoundTag
                 ?: throw ChunkDecodeException("Named chunk NBT root must be a TAG_Compound")
         return decode(root, compatibility)
     }
