@@ -355,7 +355,6 @@ class WorldWriteTransaction internal constructor(
         val operations = ArrayList<PreparedFileOperation>()
         var regularFileCommits = 0
         val regionCommits: Int
-        val deleteCommits = stagedDeletes.size
 
         try {
             if (stagedRegionMutations.isNotEmpty()) {
@@ -394,6 +393,8 @@ class WorldWriteTransaction internal constructor(
         } finally {
             Filesystem.delete(scratchRoot, recursive = true, ignoreMissing = true)
         }
+
+        val deleteCommits = operations.count { it is PreparedFileOperation.Delete }
 
         return PreparedTransactionPlan(
             operations = operations,

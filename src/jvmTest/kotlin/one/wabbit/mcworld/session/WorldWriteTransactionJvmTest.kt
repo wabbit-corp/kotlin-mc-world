@@ -17,6 +17,7 @@ import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.Compression
 import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.StringTag
+import one.wabbit.nbt.byteArrayTagOf
 import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.listTagOf
@@ -112,6 +113,28 @@ class WorldWriteTransactionJvmTest {
         assertEquals(listOf(RegionCoordinate(0, -1)), session.dimension(overworld).listRegions())
         assertEquals(listOf(RegionCoordinate(0, -1)), session.dimension(overworld).entities().listRegions())
         assertEquals(listOf(RegionCoordinate(0, -1)), session.dimension(overworld).poi().listRegions())
+    }
+
+    @Test
+    fun `delete commits include implicit external payload cleanup from region rewrites`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-delete-accounting")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = DimensionId.OVERWORLD
+
+        session.beginWriteTransaction().apply {
+            dimension(overworld).stageChunk(sampleOversizedChunk(8, -5), compression = one.wabbit.mcworld.region.RegionCompression.NONE)
+        }.commit()
+
+        assertTrue(Files.exists(tempDir.resolve("region").resolve("c.8.-5.mcc")))
+
+        val result =
+            session.beginWriteTransaction().apply {
+                dimension(overworld).stageChunk(sampleChunk(8, -5), compression = one.wabbit.mcworld.region.RegionCompression.NONE)
+            }.commit()
+
+        assertEquals(1, result.regionCommits)
+        assertEquals(1, result.deleteCommits)
+        assertFalse(Files.exists(tempDir.resolve("region").resolve("c.8.-5.mcc")))
     }
 
     @Test
@@ -276,6 +299,21 @@ private fun sampleChunk(
             "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
         ).toByteArray("chunk"),
     )
+
+private fun sampleOversizedChunk(
+    x: Int,
+    z: Int,
+) = sampleChunk(x, z).copy(
+    preservedUnknownTopLevelFields =
+        mapOf(
+            "blob" to
+                byteArrayTagOf(
+                    ByteArray(one.wabbit.mcworld.region.RegionConstants.EXTERNAL_CHUNK_THRESHOLD_SECTORS * one.wabbit.mcworld.region.RegionConstants.SECTOR_BYTES) { index ->
+                        (index % 251).toByte()
+                    },
+                ),
+        ),
+)
 
 private fun sampleEntityChunk(
     x: Int,
