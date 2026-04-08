@@ -490,6 +490,39 @@ class ChunkCodecTest {
     }
 
     @Test
+    fun `decode rejects out of range long integer like fields`() {
+        val overflowingCoordinates =
+            compoundTagOf(
+                "xPos" to longTagOf(Int.MAX_VALUE.toLong() + 1L),
+                "zPos" to intTagOf(3),
+                "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+            )
+        val overflowingSectionY =
+            compoundTagOf(
+                "xPos" to intTagOf(2),
+                "zPos" to intTagOf(3),
+                "sections" to listTagOf(compoundTagOf("Y" to longTagOf(Int.MIN_VALUE.toLong() - 1L))),
+            )
+        val overflowingDataVersion =
+            compoundTagOf(
+                "DataVersion" to longTagOf(Int.MAX_VALUE.toLong() + 1L),
+                "xPos" to intTagOf(2),
+                "zPos" to intTagOf(3),
+                "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+            )
+
+        assertFailsWith<ChunkDecodeException> {
+            ChunkCodec.decodeNamedChunkNbt(overflowingCoordinates.toByteArray("chunk"))
+        }
+        assertFailsWith<ChunkDecodeException> {
+            ChunkCodec.decodeNamedChunkNbt(overflowingSectionY.toByteArray("chunk"))
+        }
+        assertFailsWith<ChunkDecodeException> {
+            ChunkCodec.decodeNamedChunkNbt(overflowingDataVersion.toByteArray("chunk"))
+        }
+    }
+
+    @Test
     fun `decode rejects sections missing Y and multi-entry palettes without packed data`() {
         val missingSectionY =
             compoundTagOf(

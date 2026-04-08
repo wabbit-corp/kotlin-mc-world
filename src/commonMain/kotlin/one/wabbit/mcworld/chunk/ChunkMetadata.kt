@@ -13,6 +13,10 @@ data class ChunkMetadata(
     val sectionYValues: List<Int>,
 )
 
+class ChunkMetadataScanException(
+    message: String,
+) : IllegalArgumentException(message)
+
 object ChunkMetadataScanner {
     private val chunkSelection =
         nbtSelection {
@@ -42,25 +46,35 @@ object ChunkMetadataScanner {
     ): ChunkMetadata {
         val selected = NBTScan.selectNamed(bytes, chunkSelection)
         val level = selected.compound("Level")
-        val dataVersion = selected.intLike("DataVersion")?.toInt()
+        val dataVersion = selected.intLike("DataVersion").toExactIntOrNull("DataVersion")
         compatibility.validateDataVersion(dataVersion, "Chunk")
         val rootSections =
             selected
                 .compounds("sections")
-                .mapNotNull { section -> section.intLike("Y")?.toInt() }
+                .mapNotNull { section -> section.intLike("Y").toExactIntOrNull("sections[].Y") }
         val levelSections =
             buildList {
                 if (level != null) {
-                    addAll(level.compounds("sections").mapNotNull { section -> section.intLike("Y")?.toInt() })
-                    addAll(level.compounds("Sections").mapNotNull { section -> section.intLike("Y")?.toInt() })
+                    addAll(level.compounds("sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.sections[].Y") })
+                    addAll(level.compounds("Sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.Sections[].Y") })
                 }
             }
         return ChunkMetadata(
             dataVersion = dataVersion,
             status = selected.string("Status") ?: level?.string("Status"),
-            xPos = selected.intLike("xPos")?.toInt() ?: level?.intLike("xPos")?.toInt(),
-            zPos = selected.intLike("zPos")?.toInt() ?: level?.intLike("zPos")?.toInt(),
+            xPos = selected.intLike("xPos").toExactIntOrNull("xPos") ?: level?.intLike("xPos").toExactIntOrNull("Level.xPos"),
+            zPos = selected.intLike("zPos").toExactIntOrNull("zPos") ?: level?.intLike("zPos").toExactIntOrNull("Level.zPos"),
             sectionYValues = rootSections.ifEmpty { levelSections },
         )
     }
+}
+
+private fun Long?.toExactIntOrNull(fieldName: String): Int? {
+    if (this == null) {
+        return null
+    }
+    if (this !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+        throw ChunkMetadataScanException("$fieldName value $this is outside Int range")
+    }
+    return toInt()
 }

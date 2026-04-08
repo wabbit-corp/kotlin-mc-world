@@ -51,8 +51,8 @@ object ChunkCodec {
         val consumedContentKeys = linkedSetOf<String>()
 
         val dataVersionTag = root["DataVersion"]
-        val dataVersion = (dataVersionTag as? IntTag)?.value
-        if (dataVersionTag is IntTag) {
+        val dataVersion = dataVersionTag?.intLike("DataVersion")
+        if (dataVersionTag.isNumericTag()) {
             consumedRootKeys += "DataVersion"
         }
         if (level != null) {
@@ -63,14 +63,18 @@ object ChunkCodec {
         val (heightmaps, preservedUnknownHeightmapFields) = decodeHeightmaps(content, consumedContentKeys)
         compatibility.validateDataVersion(dataVersion, "Chunk")
         val xPosTag = content["xPos"]
-        val xPos = (xPosTag as? IntTag)?.value ?: throw ChunkDecodeException("Chunk is missing required xPos")
-        consumedContentKeys += "xPos"
+        val xPos = xPosTag?.intLike("xPos") ?: throw ChunkDecodeException("Chunk is missing required xPos")
+        if (xPosTag.isNumericTag()) {
+            consumedContentKeys += "xPos"
+        }
         val zPosTag = content["zPos"]
-        val zPos = (zPosTag as? IntTag)?.value ?: throw ChunkDecodeException("Chunk is missing required zPos")
-        consumedContentKeys += "zPos"
+        val zPos = zPosTag?.intLike("zPos") ?: throw ChunkDecodeException("Chunk is missing required zPos")
+        if (zPosTag.isNumericTag()) {
+            consumedContentKeys += "zPos"
+        }
         val yPosTag = content["yPos"]
-        val minSectionY = (yPosTag as? IntTag)?.value
-        if (yPosTag is IntTag) {
+        val minSectionY = yPosTag?.intLike("yPos")
+        if (yPosTag.isNumericTag()) {
             consumedContentKeys += "yPos"
         }
         val lastUpdateTag = content["LastUpdate"]
@@ -204,7 +208,7 @@ object ChunkCodec {
                 consumedSectionKeys += "SkyLight"
             }
             ChunkSection(
-                y = rawYTag.intLike() ?: throw ChunkDecodeException("Chunk section Y must be numeric"),
+                y = rawYTag.intLike("Y") ?: throw ChunkDecodeException("Chunk section Y must be numeric"),
                 blockStates = blockStates,
                 biomes = biomes,
                 blockLight = blockLight,
@@ -455,7 +459,7 @@ object ChunkCodec {
             else -> stringTagOf(biome.id)
         }
 
-    private fun CompoundTag.intLike(name: String): Int? = this[name]?.intLike()
+    private fun CompoundTag.intLike(name: String): Int? = this[name]?.intLike(name)
 
     private fun decodeCompoundList(
         content: CompoundTag,
@@ -498,12 +502,15 @@ object ChunkCodec {
         return null
     }
 
-    private fun Tag.intLike(): Int? =
+    private fun Tag.intLike(fieldName: String): Int? =
         when (this) {
             is ByteTag -> value.toInt()
             is ShortTag -> value.toInt()
             is IntTag -> value
-            is LongTag -> value.toInt()
+            is LongTag ->
+                value
+                    .toIntExactOrNull()
+                    ?: throw ChunkDecodeException("$fieldName value $value is outside Int range")
             else -> null
         }
 
@@ -531,3 +538,7 @@ object ChunkCodec {
         return ListTag(elementType as TagType<Tag>, tags.toMutableList())
     }
 }
+
+private fun Long.toIntExactOrNull(): Int? = if (this in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) toInt() else null
+
+private fun Tag?.isNumericTag(): Boolean = this is ByteTag || this is ShortTag || this is IntTag || this is LongTag

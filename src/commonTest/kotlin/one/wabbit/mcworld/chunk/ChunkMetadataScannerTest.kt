@@ -3,9 +3,11 @@ package one.wabbit.mcworld.chunk
 import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.longTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ChunkMetadataScannerTest {
     @Test
@@ -58,5 +60,30 @@ class ChunkMetadataScannerTest {
         assertEquals(12, metadata.xPos)
         assertEquals(-3, metadata.zPos)
         assertEquals(listOf(-1, 0), metadata.sectionYValues)
+    }
+
+    @Test
+    fun `scan rejects out of range integer like fields instead of wrapping`() {
+        val overflowingDataVersion =
+            compoundTagOf(
+                "DataVersion" to longTagOf(Int.MAX_VALUE.toLong() + 1L),
+                "xPos" to intTagOf(12),
+                "zPos" to intTagOf(-3),
+                "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+            ).toByteArray("chunk")
+        val overflowingSectionY =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "xPos" to intTagOf(12),
+                "zPos" to intTagOf(-3),
+                "sections" to listTagOf(compoundTagOf("Y" to longTagOf(Int.MIN_VALUE.toLong() - 1L))),
+            ).toByteArray("chunk")
+
+        assertFailsWith<ChunkMetadataScanException> {
+            ChunkMetadataScanner.scanNamedChunkNbt(overflowingDataVersion)
+        }
+        assertFailsWith<ChunkMetadataScanException> {
+            ChunkMetadataScanner.scanNamedChunkNbt(overflowingSectionY)
+        }
     }
 }
