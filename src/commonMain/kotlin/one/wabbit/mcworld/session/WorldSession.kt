@@ -92,7 +92,7 @@ class DimensionSession(
     fun writeChunk(
         chunk: ChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int? = null,
+        timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
             compatibility.validateWriteCompression(compression, "Chunk ${chunk.chunkCoordinate}")
@@ -106,7 +106,7 @@ class DimensionSession(
     fun writeChunk(
         chunk: MutableChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int? = null,
+        timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
             compatibility.validateWriteCompression(compression, "Chunk ${chunk.chunkCoordinate}")
@@ -130,7 +130,7 @@ class DimensionSession(
     fun writeEntityChunk(
         chunk: EntityChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int? = null,
+        timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
             val resolvedTimestamp =
@@ -157,7 +157,7 @@ class DimensionSession(
     fun writePoiChunk(
         chunk: PoiChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int? = null,
+        timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
             val resolvedTimestamp =
@@ -179,7 +179,7 @@ class DimensionSession(
         }
     }
 
-    private fun currentChunkTimestamp(chunk: ChunkCoordinate): Int {
+    private fun currentChunkTimestamp(chunk: ChunkCoordinate): Long {
         val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
         val local = region.localPositionOf(chunk.x, chunk.z)
         return chunkStore(region).readHeader().entryAt(local).timestampSeconds

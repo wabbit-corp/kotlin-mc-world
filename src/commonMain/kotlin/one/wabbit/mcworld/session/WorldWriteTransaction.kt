@@ -139,7 +139,7 @@ class WorldWriteTransaction internal constructor(
         dimension: DimensionDirectory,
         chunk: ChunkDataEnvelope,
         compression: RegionCompression,
-        timestampSeconds: Int,
+        timestampSeconds: Long,
     ) {
         compatibility.validateWriteCompression(compression, "Chunk ${chunk.chunkCoordinate}")
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
@@ -170,7 +170,7 @@ class WorldWriteTransaction internal constructor(
         dimension: DimensionDirectory,
         chunk: EntityChunkDataEnvelope,
         compression: RegionCompression,
-        timestampSeconds: Int,
+        timestampSeconds: Long,
     ) {
         compatibility.validateWriteCompression(compression, "Entity chunk ${chunk.chunkCoordinate}")
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
@@ -201,7 +201,7 @@ class WorldWriteTransaction internal constructor(
         dimension: DimensionDirectory,
         chunk: PoiChunkDataEnvelope,
         compression: RegionCompression,
-        timestampSeconds: Int,
+        timestampSeconds: Long,
     ) {
         compatibility.validateWriteCompression(compression, "POI chunk ${chunk.chunkCoordinate}")
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
@@ -556,12 +556,12 @@ class DimensionWriteTransaction internal constructor(
     fun stageChunk(
         chunk: ChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK),
+        timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK),
     ) {
         transaction.stageChunkWrite(dimension, chunk, compression, timestampSeconds)
     }
 
-    fun stageChunk(chunk: MutableChunkDataEnvelope, compression: RegionCompression = RegionCompression.ZLIB, timestampSeconds: Int = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK)) {
+    fun stageChunk(chunk: MutableChunkDataEnvelope, compression: RegionCompression = RegionCompression.ZLIB, timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK)) {
         stageChunk(chunk.toImmutable(), compression, timestampSeconds)
     }
 
@@ -572,7 +572,7 @@ class DimensionWriteTransaction internal constructor(
     fun stageEntityChunk(
         chunk: EntityChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.ENTITY),
+        timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.ENTITY),
     ) {
         transaction.stageEntityChunkWrite(dimension, chunk, compression, timestampSeconds)
     }
@@ -584,7 +584,7 @@ class DimensionWriteTransaction internal constructor(
     fun stagePoiChunk(
         chunk: PoiChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.POI),
+        timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.POI),
     ) {
         transaction.stagePoiChunkWrite(dimension, chunk, compression, timestampSeconds)
     }
@@ -607,7 +607,7 @@ class DimensionWriteTransaction internal constructor(
     private fun currentChunkTimestamp(
         chunk: ChunkCoordinate,
         kind: RegionDataKind,
-    ): Int {
+    ): Long {
         val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
         val local = region.localPositionOf(chunk.x, chunk.z)
         return dimension.regionStore(kind, region).readHeader().entryAt(local).timestampSeconds
@@ -628,7 +628,7 @@ private data class RegionTarget(
 private sealed interface StagedRegionMutation {
     data class Write(
         val payload: RegionChunkPayload,
-        val timestampSeconds: Int,
+        val timestampSeconds: Long,
     ) : StagedRegionMutation
 
     data object Delete : StagedRegionMutation

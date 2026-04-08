@@ -37,7 +37,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(4, 9),
             payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
-            timestampSeconds = 123,
+            timestampSeconds = 123L,
         )
 
         val stored = store.readChunk(RegionLocalChunkPosition(4, 9))
@@ -63,7 +63,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(1, 1),
             payload = RegionChunkPayload.fromUncompressed(oversizedPayload, compression = RegionCompression.NONE),
-            timestampSeconds = 456,
+            timestampSeconds = 456L,
         )
 
         val stored = store.readChunk(RegionLocalChunkPosition(1, 1))
@@ -83,7 +83,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(2, 3),
             payload = RegionChunkPayload.fromUncompressed(oversizedPayload, compression = RegionCompression.NONE),
-            timestampSeconds = 789,
+            timestampSeconds = 789L,
         )
         store.deleteChunk(RegionLocalChunkPosition(2, 3))
 
@@ -109,7 +109,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(4, 9),
             payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
-            timestampSeconds = 123,
+            timestampSeconds = 123L,
         )
 
         val decoded = store.readDecodedChunk(RegionLocalChunkPosition(4, 9))
@@ -135,7 +135,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(4, 9),
             payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
-            timestampSeconds = 123,
+            timestampSeconds = 123L,
         )
 
         assertFailsWith<IllegalArgumentException> {
@@ -194,7 +194,7 @@ class RegionBlobStoreJvmTest {
         store.writeChunk(
             local = RegionLocalChunkPosition(4, 9),
             payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
-            timestampSeconds = 123,
+            timestampSeconds = 123L,
         )
 
         val mutable = store.readMutableChunk(RegionLocalChunkPosition(4, 9))
@@ -212,14 +212,14 @@ class RegionBlobStoreJvmTest {
             ),
         )
 
-        store.writeMutableChunk(RegionLocalChunkPosition(4, 9), mutable, compression = RegionCompression.ZLIB, timestampSeconds = 124)
+        store.writeMutableChunk(RegionLocalChunkPosition(4, 9), mutable, compression = RegionCompression.ZLIB, timestampSeconds = 124L)
 
         val decoded = store.readDecodedChunk(RegionLocalChunkPosition(4, 9))
         assertNotNull(decoded)
         assertEquals("minecraft:stone", decoded.section(0)?.blockStateAt(0, 0, 0)?.name)
         assertEquals("minecraft:oak_log", decoded.section(0)?.blockStateAt(1, 0, 0)?.name)
         assertEquals("y", decoded.section(0)?.blockStateAt(1, 0, 0)?.properties?.get("axis"))
-        assertEquals(124, store.readHeader().entryAt(RegionLocalChunkPosition(4, 9)).timestampSeconds)
+        assertEquals(124L, store.readHeader().entryAt(RegionLocalChunkPosition(4, 9)).timestampSeconds)
     }
 
     @Test

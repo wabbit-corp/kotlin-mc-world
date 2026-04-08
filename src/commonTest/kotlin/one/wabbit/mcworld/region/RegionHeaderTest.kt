@@ -2,6 +2,7 @@ package one.wabbit.mcworld.region
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -15,23 +16,45 @@ class RegionHeaderTest {
                     RegionLocalChunkPosition(1, 2),
                     RegionHeaderEntry(
                         location = RegionLocation(sectorOffset = 17, sectorCount = 3),
-                        timestampSeconds = 123456789,
+                        timestampSeconds = 123456789L,
                     ),
                 )
                 .withEntry(
                     RegionLocalChunkPosition(31, 31),
                     RegionHeaderEntry(
                         location = RegionLocation(sectorOffset = 0x00ABCD, sectorCount = 0xFF),
-                        timestampSeconds = Int.MAX_VALUE,
+                        timestampSeconds = MAX_REGION_TIMESTAMP_SECONDS,
                     ),
                 )
 
         val reparsed = RegionHeader.parse(header.toByteArray())
 
         assertEquals(RegionLocation(sectorOffset = 17, sectorCount = 3), reparsed.locationAt(RegionLocalChunkPosition(1, 2)))
-        assertEquals(123456789, reparsed.entryAt(RegionLocalChunkPosition(1, 2)).timestampSeconds)
+        assertEquals(123456789L, reparsed.entryAt(RegionLocalChunkPosition(1, 2)).timestampSeconds)
         assertEquals(RegionLocation(sectorOffset = 0x00ABCD, sectorCount = 0xFF), reparsed.locationAt(RegionLocalChunkPosition(31, 31)))
-        assertEquals(Int.MAX_VALUE, reparsed.entryAt(RegionLocalChunkPosition(31, 31)).timestampSeconds)
+        assertEquals(MAX_REGION_TIMESTAMP_SECONDS, reparsed.entryAt(RegionLocalChunkPosition(31, 31)).timestampSeconds)
+    }
+
+    @Test
+    fun `header rejects timestamps outside unsigned 32 bit range`() {
+        assertFailsWith<IllegalArgumentException> {
+            RegionHeader.empty().withEntry(
+                RegionLocalChunkPosition(0, 0),
+                RegionHeaderEntry(
+                    location = RegionLocation(2, 1),
+                    timestampSeconds = -1L,
+                ),
+            )
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RegionHeader.empty().withEntry(
+                RegionLocalChunkPosition(0, 0),
+                RegionHeaderEntry(
+                    location = RegionLocation(2, 1),
+                    timestampSeconds = MAX_REGION_TIMESTAMP_SECONDS + 1L,
+                ),
+            )
+        }
     }
 
     @Test

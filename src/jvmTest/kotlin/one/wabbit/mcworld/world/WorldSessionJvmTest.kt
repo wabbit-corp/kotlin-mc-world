@@ -69,7 +69,7 @@ class WorldSessionJvmTest {
                     "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
                 ).toByteArray("chunk"),
             )
-        customSession.writeChunk(decodedChunk, timestampSeconds = 321)
+        customSession.writeChunk(decodedChunk, timestampSeconds = 321L)
 
         assertEquals(3, customSession.dimension.readSavedData("villages")?.getInt("seen"))
         assertEquals(listOf("villages"), customSession.dimension.listSavedDataNames())
@@ -104,7 +104,7 @@ class WorldSessionJvmTest {
                     ),
                 preservedUnknownTopLevelFields = mapOf("entity_chunk_extra" to stringTagOf("keep")),
             )
-        overworld.writeEntityChunk(entityChunk, timestampSeconds = 111)
+        overworld.writeEntityChunk(entityChunk, timestampSeconds = 111L)
 
         val poiChunk =
             PoiChunkDataEnvelope(
@@ -129,7 +129,7 @@ class WorldSessionJvmTest {
                     ),
                 preservedUnknownTopLevelFields = mapOf("poi_chunk_extra" to stringTagOf("keep")),
             )
-        overworld.writePoiChunk(poiChunk, timestampSeconds = 222)
+        overworld.writePoiChunk(poiChunk, timestampSeconds = 222L)
 
         val readEntity = overworld.readEntityChunk(ChunkCoordinate(3, -1))
         assertNotNull(readEntity)

@@ -37,7 +37,7 @@ class PoiStore internal constructor(
     fun writeChunk(
         chunk: PoiChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = currentChunkTimestamp(chunk.chunkCoordinate),
+        timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate),
     ) {
         compatibility.validateWriteCompression(compression, "POI chunk ${chunk.chunkCoordinate}")
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
@@ -55,7 +55,7 @@ class PoiStore internal constructor(
         regionStore(region).deleteChunk(local)
     }
 
-    private fun currentChunkTimestamp(chunk: ChunkCoordinate): Int {
+    private fun currentChunkTimestamp(chunk: ChunkCoordinate): Long {
         val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
         val local = region.localPositionOf(chunk.x, chunk.z)
         return regionStore(region).readHeader().entryAt(local).timestampSeconds

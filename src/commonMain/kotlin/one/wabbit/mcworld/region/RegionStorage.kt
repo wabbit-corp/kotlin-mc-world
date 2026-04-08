@@ -135,19 +135,19 @@ data class RegionLocation(
 
 data class RegionHeaderEntry(
     val location: RegionLocation,
-    val timestampSeconds: Int,
+    val timestampSeconds: Long,
 ) {
     val isPresent: Boolean
         get() = location.isPresent
 
     companion object {
-        val EMPTY = RegionHeaderEntry(RegionLocation.EMPTY, 0)
+        val EMPTY = RegionHeaderEntry(RegionLocation.EMPTY, 0L)
     }
 }
 
 class RegionHeader private constructor(
     private val packedLocations: IntArray,
-    private val timestamps: IntArray,
+    private val timestamps: LongArray,
 ) {
     init {
         require(packedLocations.size == RegionConstants.CHUNKS_PER_REGION) {
@@ -179,6 +179,9 @@ class RegionHeader private constructor(
         index: Int,
         entry: RegionHeaderEntry,
     ): RegionHeader {
+        require(entry.timestampSeconds in 0L..MAX_REGION_TIMESTAMP_SECONDS) {
+            "Region timestamp must be in [0, $MAX_REGION_TIMESTAMP_SECONDS], got ${entry.timestampSeconds}"
+        }
         val updatedLocations = packedLocations.copyOf()
         val updatedTimestamps = timestamps.copyOf()
         updatedLocations[index] = entry.location.toPackedInt()
@@ -203,7 +206,7 @@ class RegionHeader private constructor(
         fun empty(): RegionHeader =
             RegionHeader(
                 packedLocations = IntArray(RegionConstants.CHUNKS_PER_REGION),
-                timestamps = IntArray(RegionConstants.CHUNKS_PER_REGION),
+                timestamps = LongArray(RegionConstants.CHUNKS_PER_REGION),
             )
 
         fun parse(bytes: ByteArray): RegionHeader {
@@ -212,14 +215,14 @@ class RegionHeader private constructor(
             }
             val view = ByteArrayBinaryView(bytes)
             val packedLocations = IntArray(RegionConstants.CHUNKS_PER_REGION)
-            val timestamps = IntArray(RegionConstants.CHUNKS_PER_REGION)
+            val timestamps = LongArray(RegionConstants.CHUNKS_PER_REGION)
             for (index in 0 until RegionConstants.CHUNKS_PER_REGION) {
                 packedLocations[index] =
                     view.getU32Be((index * RegionConstants.LOCATION_ENTRY_BYTES).toLong()).toInt()
                 timestamps[index] =
                     view.getU32Be(
                         (RegionConstants.LOCATION_TABLE_BYTES + index * RegionConstants.TIMESTAMP_ENTRY_BYTES).toLong(),
-                    ).toInt()
+                    ).toLong()
             }
             return RegionHeader(packedLocations, timestamps)
         }
@@ -330,7 +333,7 @@ class RegionBlobStore(
     fun writeChunk(
         local: RegionLocalChunkPosition,
         payload: RegionChunkPayload,
-        timestampSeconds: Int,
+        timestampSeconds: Long,
     ) {
         ensureParentDirectories()
 
@@ -372,7 +375,7 @@ class RegionBlobStore(
         local: RegionLocalChunkPosition,
         chunk: ChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = readHeader().entryAt(local).timestampSeconds,
+        timestampSeconds: Long = readHeader().entryAt(local).timestampSeconds,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ) {
         requireChunkMatchesSlot(local, chunk.chunkCoordinate)
@@ -389,7 +392,7 @@ class RegionBlobStore(
         local: RegionLocalChunkPosition,
         chunk: MutableChunkDataEnvelope,
         compression: RegionCompression = RegionCompression.ZLIB,
-        timestampSeconds: Int = readHeader().entryAt(local).timestampSeconds,
+        timestampSeconds: Long = readHeader().entryAt(local).timestampSeconds,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ) {
         requireChunkMatchesSlot(local, chunk.chunkCoordinate)
@@ -694,3 +697,5 @@ private fun writeInt32Be(
     bytes[offset + 2] = ((value ushr 8) and 0xFF).toByte()
     bytes[offset + 3] = (value and 0xFF).toByte()
 }
+
+internal const val MAX_REGION_TIMESTAMP_SECONDS: Long = 0xFFFF_FFFFL
