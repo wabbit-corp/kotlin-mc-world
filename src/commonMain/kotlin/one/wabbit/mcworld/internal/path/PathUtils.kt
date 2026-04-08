@@ -3,27 +3,23 @@ package one.wabbit.mcworld.internal.path
 import kotlinx.io.files.Path
 
 internal fun pathFileName(path: Path): String {
-    val normalized = normalizePath(path.toString())
-    if (normalized.isEmpty() || normalized == "/") {
-        return normalized
+    val normalized = normalizePathComponents(path.toString())
+    if (normalized.segments.isEmpty()) {
+        return normalized.toPathString()
     }
-    val separatorIndex = normalized.lastIndexOf('/')
-    return normalized.substring(separatorIndex + 1)
+    return normalized.segments.last()
 }
 
 internal fun pathParentOf(path: Path): Path? {
-    val normalized = normalizePath(path.toString())
-    if (normalized.isEmpty()) {
+    val normalized = normalizePathComponents(path.toString())
+    if (normalized.segments.isEmpty()) {
         return null
     }
-    val separatorIndex = normalized.lastIndexOf('/')
-    if (separatorIndex < 0) {
-        return null
+    val parentSegments = normalized.segments.dropLast(1)
+    if (parentSegments.isEmpty()) {
+        return normalized.rootPath()?.let(::Path)
     }
-    if (separatorIndex == 0) {
-        return if (normalized.length == 1) null else Path("/")
-    }
-    return Path(normalized.substring(0, separatorIndex))
+    return Path(normalized.copy(segments = parentSegments).toPathString())
 }
 
 internal fun pathChildOf(
@@ -57,13 +53,13 @@ internal fun pathRelativeTo(
 ): String? {
     val normalizedBase = normalizePathComponents(base.toString())
     val normalizedPath = normalizePathComponents(path.toString())
-    if (normalizedBase != normalizedPath && normalizedBase.segments.isEmpty() && normalizedBase.prefix == normalizedPath.prefix) {
+    if (normalizedBase != normalizedPath && normalizedBase.segments.isEmpty() && normalizedBase.root == normalizedPath.root && normalizedBase.absolute == normalizedPath.absolute) {
         return normalizedPath.segments.joinToString("/")
     }
     if (normalizedPath == normalizedBase) {
         return ""
     }
-    if (normalizedBase.prefix != normalizedPath.prefix) {
+    if (normalizedBase.root != normalizedPath.root || normalizedBase.absolute != normalizedPath.absolute) {
         return null
     }
     if (normalizedPath.segments.size < normalizedBase.segments.size) {
@@ -98,22 +94,7 @@ private fun normalizeRelativeSegments(rawSegments: List<String>): List<String> {
 
 private fun normalizePathComponents(path: String): NormalizedPath {
     val raw = path.replace('\\', '/')
-    if (raw == "/") {
-        return NormalizedPath(prefix = "/", segments = emptyList())
-    }
-
-    val prefix =
-        when {
-            raw.startsWith('/') -> "/"
-            raw.length >= 2 && raw[1] == ':' -> raw.substring(0, 2)
-            else -> ""
-        }
-    val body =
-        when {
-            prefix == "/" -> raw.removePrefix("/")
-            prefix.isNotEmpty() -> raw.removePrefix(prefix).removePrefix("/")
-            else -> raw
-        }
+    val (root, body, absolute) = splitRoot(raw)
 
     val normalized = ArrayList<String>()
     for (segment in body.split('/')) {
@@ -122,7 +103,7 @@ private fun normalizePathComponents(path: String): NormalizedPath {
             ".." -> {
                 if (normalized.isNotEmpty() && normalized.last() != "..") {
                     normalized.removeAt(normalized.lastIndex)
-                } else if (prefix.isEmpty()) {
+                } else if (!absolute) {
                     normalized += ".."
                 }
             }
@@ -131,19 +112,70 @@ private fun normalizePathComponents(path: String): NormalizedPath {
         }
     }
 
-    return NormalizedPath(prefix = prefix, segments = normalized)
+    return NormalizedPath(root = root, segments = normalized, absolute = absolute)
 }
 
 private data class NormalizedPath(
-    val prefix: String,
+    val root: String,
     val segments: List<String>,
+    val absolute: Boolean,
 ) {
+    fun rootPath(): String? =
+        when {
+            root.isEmpty() -> null
+            root == "/" -> "/"
+            root.startsWith("//") -> root
+            absolute && root.length == 2 && root[1] == ':' -> "$root/"
+            else -> root
+        }
+
     fun toPathString(): String =
         when {
-            prefix == "/" && segments.isEmpty() -> "/"
-            prefix == "/" -> "/" + segments.joinToString("/")
-            prefix.isNotEmpty() && segments.isEmpty() -> prefix
-            prefix.isNotEmpty() -> "$prefix/${segments.joinToString("/")}"
+            root == "/" && segments.isEmpty() -> "/"
+            root == "/" -> "/" + segments.joinToString("/")
+            root.startsWith("//") && segments.isEmpty() -> root
+            root.startsWith("//") -> "$root/${segments.joinToString("/")}"
+            absolute && root.length == 2 && root[1] == ':' && segments.isEmpty() -> "$root/"
+            absolute && root.length == 2 && root[1] == ':' -> "$root/${segments.joinToString("/")}"
+            root.isNotEmpty() && segments.isEmpty() -> root
+            root.isNotEmpty() -> "$root${segments.joinToString("/", prefix = if (absolute) "/" else "")}"
             else -> segments.joinToString("/")
         }
+}
+
+private fun splitRoot(raw: String): Triple<String, String, Boolean> {
+    if (raw == "/") {
+        return Triple("/", "", true)
+    }
+    if (raw.startsWith("//")) {
+        val trimmed = raw.drop(2)
+        val slashAfterServer = trimmed.indexOf('/')
+        if (slashAfterServer >= 0) {
+            val server = trimmed.substring(0, slashAfterServer)
+            val afterServer = trimmed.substring(slashAfterServer + 1)
+            val slashAfterShare = afterServer.indexOf('/')
+            return if (slashAfterShare >= 0) {
+                val share = afterServer.substring(0, slashAfterShare)
+                Triple("//$server/$share", afterServer.substring(slashAfterShare + 1), true)
+            } else {
+                Triple("//$server/$afterServer", "", true)
+            }
+        }
+        return Triple(raw, "", true)
+    }
+    if (raw.length >= 3 && raw[1] == ':' && raw[2] == '/') {
+        return Triple(raw.substring(0, 2), raw.substring(3), true)
+    }
+    // kotlinx.io.files.Path on JVM is backed by java.io.File, which rewrites `C:/` to `C:`.
+    // Treat bare drive prefixes as absolute roots so parent/relative logic stays correct.
+    if (raw.length == 2 && raw[1] == ':') {
+        return Triple(raw, "", true)
+    }
+    if (raw.length >= 2 && raw[1] == ':') {
+        return Triple(raw.substring(0, 2), raw.substring(2).removePrefix("/"), false)
+    }
+    if (raw.startsWith('/')) {
+        return Triple("/", raw.removePrefix("/"), true)
+    }
+    return Triple("", raw, false)
 }
