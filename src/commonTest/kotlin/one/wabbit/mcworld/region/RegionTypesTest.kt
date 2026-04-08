@@ -1,6 +1,7 @@
 package one.wabbit.mcworld.region
 
 import kotlinx.io.files.Path
+import one.wabbit.mcworld.chunk.ChunkCoordinate as ChunkModelCoordinate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,5 +43,14 @@ class RegionTypesTest {
         assertFailsWith<IllegalArgumentException> {
             RegionLocalChunkPosition(0, 32)
         }
+    }
+
+    @Test
+    fun `region and chunk packages share the same chunk coordinate type`() {
+        val regionCoordinate: ChunkCoordinate = ChunkCoordinate(4, -7)
+        val chunkCoordinate = ChunkModelCoordinate(4, -7)
+
+        assertEquals(chunkCoordinate, regionCoordinate)
+        assertEquals(chunkCoordinate::class, regionCoordinate::class)
     }
 }

@@ -315,7 +315,7 @@ class RegionBlobStore(
         compatibility.validateReadCompression(stored.payload.compression, "Chunk slot ${local.index} in $path")
         val decoded = ChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
         val expectedCoordinate = region.globalChunkOf(local)
-        require(decoded.chunkCoordinate.x == expectedCoordinate.x && decoded.chunkCoordinate.z == expectedCoordinate.z) {
+        require(decoded.chunkCoordinate == expectedCoordinate) {
             "Chunk at slot ${local.index} in $path decoded as (${decoded.chunkCoordinate.x}, ${decoded.chunkCoordinate.z}) instead of (${expectedCoordinate.x}, ${expectedCoordinate.z})"
         }
         return decoded

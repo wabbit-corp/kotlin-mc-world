@@ -17,10 +17,7 @@ object RegionConstants {
     const val EXTERNAL_CHUNK_THRESHOLD_SECTORS: Int = 256
 }
 
-data class ChunkCoordinate(
-    val x: Int,
-    val z: Int,
-)
+typealias ChunkCoordinate = one.wabbit.mcworld.chunk.ChunkCoordinate
 
 data class RegionCoordinate(
     val x: Int,
