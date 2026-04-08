@@ -1,6 +1,7 @@
 package one.wabbit.mcworld.chunk
 
 import one.wabbit.nbt.CompoundTag
+import one.wabbit.nbt.ListTag
 import one.wabbit.nbt.Tag
 import one.wabbit.nbt.byteArrayTagOf
 import one.wabbit.nbt.byteTagOf
@@ -267,6 +268,95 @@ class ChunkCodecTest {
             "keep-unused",
             (frozenBlockStates.palette[2].preservedUnknownFields["future_field"] as? one.wabbit.nbt.StringTag)?.value,
         )
+    }
+
+    @Test
+    fun `opaque round trip preserves wrong typed known root and section fields`() {
+        val chunk =
+            compoundTagOf(
+                "xPos" to intTagOf(7),
+                "zPos" to intTagOf(-2),
+                "Heightmaps" to stringTagOf("wrong-type-heightmaps"),
+                "structures" to intTagOf(12),
+                "block_entities" to stringTagOf("wrong-type-block-entities"),
+                "entities" to intTagOf(34),
+                "sections" to
+                    listTagOf(
+                        compoundTagOf(
+                            "Y" to byteTagOf(0),
+                            "block_states" to stringTagOf("wrong-type-block-states"),
+                            "biomes" to intTagOf(9),
+                            "BlockLight" to stringTagOf("wrong-type-blocklight"),
+                            "SkyLight" to intTagOf(7),
+                        ),
+                    ),
+            )
+
+        val decoded = ChunkCodec.decodeNamedChunkNbt(chunk.toByteArray("chunk"))
+        val section = decoded.section(0)
+        assertNotNull(section)
+
+        assertEquals("wrong-type-heightmaps", (decoded.preservedUnknownTopLevelFields["Heightmaps"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(12, (decoded.preservedUnknownTopLevelFields["structures"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals(
+            "wrong-type-block-entities",
+            (decoded.preservedUnknownTopLevelFields["block_entities"] as? one.wabbit.nbt.StringTag)?.value,
+        )
+        assertEquals(34, (decoded.preservedUnknownTopLevelFields["entities"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals("wrong-type-block-states", (section.preservedUnknownFields["block_states"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(9, (section.preservedUnknownFields["biomes"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals("wrong-type-blocklight", (section.preservedUnknownFields["BlockLight"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(7, (section.preservedUnknownFields["SkyLight"] as? one.wabbit.nbt.IntTag)?.value)
+
+        val roundTrip = ChunkCodec.decodeNamedChunkNbt(ChunkCodec.encodeNamedChunkNbt(decoded))
+        val roundTripSection = roundTrip.section(0)
+        assertNotNull(roundTripSection)
+        assertEquals("wrong-type-heightmaps", (roundTrip.preservedUnknownTopLevelFields["Heightmaps"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(12, (roundTrip.preservedUnknownTopLevelFields["structures"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals(
+            "wrong-type-block-entities",
+            (roundTrip.preservedUnknownTopLevelFields["block_entities"] as? one.wabbit.nbt.StringTag)?.value,
+        )
+        assertEquals(34, (roundTrip.preservedUnknownTopLevelFields["entities"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals("wrong-type-block-states", (roundTripSection.preservedUnknownFields["block_states"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(9, (roundTripSection.preservedUnknownFields["biomes"] as? one.wabbit.nbt.IntTag)?.value)
+        assertEquals("wrong-type-blocklight", (roundTripSection.preservedUnknownFields["BlockLight"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(7, (roundTripSection.preservedUnknownFields["SkyLight"] as? one.wabbit.nbt.IntTag)?.value)
+    }
+
+    @Test
+    fun `encode preserves wrong typed blockstate properties when untouched`() {
+        val chunk =
+            compoundTagOf(
+                "xPos" to intTagOf(7),
+                "zPos" to intTagOf(-2),
+                "sections" to
+                    listTagOf(
+                        compoundTagOf(
+                            "Y" to byteTagOf(0),
+                            "block_states" to
+                                compoundTagOf(
+                                    "palette" to
+                                        listTagOf(
+                                            compoundTagOf(
+                                                "Name" to stringTagOf("minecraft:stone"),
+                                                "Properties" to intTagOf(5),
+                                            ),
+                                        ),
+                                ),
+                        ),
+                    ),
+            )
+
+        val decoded = ChunkCodec.decodeNamedChunkNbt(chunk.toByteArray("chunk"))
+        val reencoded =
+            Tag.fromByteArray(
+                ChunkCodec.encodeNamedChunkNbt(decoded),
+            ) as CompoundTag
+        val firstSection = (reencoded["sections"] as ListTag<*>).value.first() as CompoundTag
+        val blockStates = firstSection["block_states"] as CompoundTag
+        val paletteEntry = ((blockStates["palette"] as ListTag<*>).value.first()) as CompoundTag
+        assertEquals(5, (paletteEntry["Properties"] as? one.wabbit.nbt.IntTag)?.value)
     }
 
     @Test

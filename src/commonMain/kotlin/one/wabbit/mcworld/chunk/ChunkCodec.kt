@@ -2,6 +2,7 @@ package one.wabbit.mcworld.chunk
 
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
 import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
+import one.wabbit.nbt.ByteArrayTag
 import one.wabbit.nbt.ByteTag
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.IntTag
@@ -43,31 +44,75 @@ object ChunkCodec {
         root: CompoundTag,
         compatibility: WorldCompatibilityProfile = WorldCompatibilityProfiles.OpaquePassThrough,
     ): ChunkDataEnvelope {
-        val level = root["Level"] as? CompoundTag
+        val levelTag = root["Level"]
+        val level = levelTag as? CompoundTag
         val content = level ?: root
-        val sections = decodeSections(content.listOfCompounds("sections", "Sections"))
-        val (heightmaps, preservedUnknownHeightmapFields) = decodeHeightmaps(content["Heightmaps"] as? CompoundTag)
-        val dataVersion = root.getInt("DataVersion")
+        val consumedRootKeys = linkedSetOf<String>()
+        val consumedContentKeys = linkedSetOf<String>()
+
+        val dataVersionTag = root["DataVersion"]
+        val dataVersion = (dataVersionTag as? IntTag)?.value
+        if (dataVersionTag is IntTag) {
+            consumedRootKeys += "DataVersion"
+        }
+        if (level != null) {
+            consumedRootKeys += "Level"
+        }
+
+        val sections = decodeSections(content, consumedContentKeys)
+        val (heightmaps, preservedUnknownHeightmapFields) = decodeHeightmaps(content, consumedContentKeys)
         compatibility.validateDataVersion(dataVersion, "Chunk")
-        val xPos = content.getInt("xPos") ?: throw ChunkDecodeException("Chunk is missing required xPos")
-        val zPos = content.getInt("zPos") ?: throw ChunkDecodeException("Chunk is missing required zPos")
+        val xPosTag = content["xPos"]
+        val xPos = (xPosTag as? IntTag)?.value ?: throw ChunkDecodeException("Chunk is missing required xPos")
+        consumedContentKeys += "xPos"
+        val zPosTag = content["zPos"]
+        val zPos = (zPosTag as? IntTag)?.value ?: throw ChunkDecodeException("Chunk is missing required zPos")
+        consumedContentKeys += "zPos"
+        val yPosTag = content["yPos"]
+        val minSectionY = (yPosTag as? IntTag)?.value
+        if (yPosTag is IntTag) {
+            consumedContentKeys += "yPos"
+        }
+        val lastUpdateTag = content["LastUpdate"]
+        val lastUpdateTime = (lastUpdateTag as? LongTag)?.value
+        if (lastUpdateTag is LongTag) {
+            consumedContentKeys += "LastUpdate"
+        }
+        val inhabitedTimeTag = content["InhabitedTime"]
+        val inhabitedTime = (inhabitedTimeTag as? LongTag)?.value
+        if (inhabitedTimeTag is LongTag) {
+            consumedContentKeys += "InhabitedTime"
+        }
+        val statusTag = content["Status"]
+        val status = (statusTag as? StringTag)?.value
+        if (statusTag is StringTag) {
+            consumedContentKeys += "Status"
+        }
+        val isLightOnTag = content["isLightOn"]
+        val lightCorrect = ((isLightOnTag as? ByteTag)?.value ?: 0) != 0.toByte()
+        if (isLightOnTag is ByteTag) {
+            consumedContentKeys += "isLightOn"
+        }
+        val blockEntities = decodeCompoundList(content, consumedContentKeys, "block_entities", "TileEntities")
+        val entities = decodeCompoundList(content, consumedContentKeys, "entities", "Entities")
+        val structures = decodeCompoundField(content, consumedContentKeys, "structures", "Structures")
         return ChunkDataEnvelope(
             chunkCoordinate = ChunkCoordinate(x = xPos, z = zPos),
             dataVersion = dataVersion,
-            status = content.getString("Status"),
-            minSectionY = content.getInt("yPos"),
-            lastUpdateTime = content.getLong("LastUpdate"),
-            inhabitedTime = content.getLong("InhabitedTime"),
-            lightCorrect = (content.getByte("isLightOn") ?: 0) != 0.toByte(),
+            status = status,
+            minSectionY = minSectionY,
+            lastUpdateTime = lastUpdateTime,
+            inhabitedTime = inhabitedTime,
+            lightCorrect = lightCorrect,
             sections = sections.sortedBy { it.y },
             heightmaps = heightmaps,
-            blockEntities = content.listOfCompounds("block_entities", "TileEntities"),
-            entities = content.listOfCompounds("entities", "Entities"),
-            structures = content.firstCompound("structures", "Structures"),
+            blockEntities = blockEntities,
+            entities = entities,
+            structures = structures,
             blendingData = content.firstTag("blending_data"),
             belowZeroRetrogen = content.firstTag("below_zero_retrogen"),
             upgradeData = content.firstTag("UpgradeData"),
-            preservedUnknownTopLevelFields = decodePreservedUnknownTopLevelFields(root, level),
+            preservedUnknownTopLevelFields = decodePreservedUnknownTopLevelFields(root, level, consumedRootKeys, consumedContentKeys),
             preservedUnknownHeightmapFields = preservedUnknownHeightmapFields,
         )
     }
@@ -89,7 +134,7 @@ object ChunkCodec {
         chunk.status?.let { values["Status"] = stringTagOf(it) }
         if (chunk.lightCorrect) {
             values["isLightOn"] = byteTagOf(1)
-        } else {
+        } else if ("isLightOn" !in chunk.preservedUnknownTopLevelFields) {
             values.remove("isLightOn")
         }
 
@@ -97,15 +142,19 @@ object ChunkCodec {
 
         if (chunk.blockEntities.isNotEmpty()) {
             values["block_entities"] = listTagOf(chunk.blockEntities)
-        } else {
+        } else if ("block_entities" !in chunk.preservedUnknownTopLevelFields) {
             values.remove("block_entities")
         }
         if (chunk.entities.isNotEmpty()) {
             values["entities"] = listTagOf(chunk.entities)
-        } else {
+        } else if ("entities" !in chunk.preservedUnknownTopLevelFields) {
             values.remove("entities")
         }
-        chunk.structures?.let { values["structures"] = it } ?: values.remove("structures")
+        chunk.structures?.let { values["structures"] = it } ?: run {
+            if ("structures" !in chunk.preservedUnknownTopLevelFields) {
+                values.remove("structures")
+            }
+        }
         if (chunk.heightmaps.isNotEmpty()) {
             val heightmapValues = LinkedHashMap<String, Tag>()
             heightmapValues.putAll(chunk.preservedUnknownHeightmapFields)
@@ -115,7 +164,7 @@ object ChunkCodec {
             values["Heightmaps"] = CompoundTag(heightmapValues.toMutableMap())
         } else if (chunk.preservedUnknownHeightmapFields.isNotEmpty()) {
             values["Heightmaps"] = CompoundTag(LinkedHashMap(chunk.preservedUnknownHeightmapFields).toMutableMap())
-        } else {
+        } else if ("Heightmaps" !in chunk.preservedUnknownTopLevelFields) {
             values.remove("Heightmaps")
         }
         chunk.upgradeData?.let { values["UpgradeData"] = it } ?: values.remove("UpgradeData")
@@ -125,85 +174,74 @@ object ChunkCodec {
         return CompoundTag(values.toMutableMap())
     }
 
-    private fun decodeSections(sectionTags: List<CompoundTag>): List<ChunkSection> =
-        sectionTags.map { section ->
+    private fun decodeSections(
+        content: CompoundTag,
+        consumedContentKeys: MutableSet<String>,
+    ): List<ChunkSection> {
+        val entry = content.firstCompoundListTag("sections", "Sections") ?: return emptyList()
+        consumedContentKeys += entry.first
+        return entry.second.map { section ->
             val rawYTag = section["Y"] ?: throw ChunkDecodeException("Chunk section is missing required Y")
+            val consumedSectionKeys = linkedSetOf<String>("Y")
+            val blockStatesTag = section["block_states"]
+            val blockStates = decodeBlockStateContainer(blockStatesTag)
+            if (blockStatesTag is CompoundTag) {
+                consumedSectionKeys += "block_states"
+            }
+            val biomesTag = section["biomes"]
+            val biomes = decodeBiomeContainer(biomesTag)
+            if (biomesTag is CompoundTag) {
+                consumedSectionKeys += "biomes"
+            }
+            val blockLightTag = section["BlockLight"]
+            val blockLight = (blockLightTag as? ByteArrayTag)?.value
+            if (blockLightTag is ByteArrayTag) {
+                consumedSectionKeys += "BlockLight"
+            }
+            val skyLightTag = section["SkyLight"]
+            val skyLight = (skyLightTag as? ByteArrayTag)?.value
+            if (skyLightTag is ByteArrayTag) {
+                consumedSectionKeys += "SkyLight"
+            }
             ChunkSection(
                 y = rawYTag.intLike() ?: throw ChunkDecodeException("Chunk section Y must be numeric"),
-                blockStates = decodeBlockStateContainer(section["block_states"] as? CompoundTag),
-                biomes = decodeBiomeContainer(section["biomes"] as? CompoundTag),
-                blockLight = section.getByteArray("BlockLight"),
-                skyLight = section.getByteArray("SkyLight"),
-                preservedUnknownFields =
-                    section.value.filterKeys {
-                        it !in setOf("Y", "block_states", "biomes", "BlockLight", "SkyLight")
-                    },
+                blockStates = blockStates,
+                biomes = biomes,
+                blockLight = blockLight,
+                skyLight = skyLight,
+                preservedUnknownFields = section.value.filterKeys { it !in consumedSectionKeys },
                 rawYTag = rawYTag,
             )
         }
+    }
 
     private fun decodePreservedUnknownTopLevelFields(
         root: CompoundTag,
         level: CompoundTag?,
+        consumedRootKeys: Set<String>,
+        consumedContentKeys: Set<String>,
     ): Map<String, Tag> {
         val preserved = LinkedHashMap<String, Tag>()
         preserved.putAll(
             root.value.filterKeys {
-                it !in setOf("DataVersion", "Level")
+                it !in consumedRootKeys
             },
         )
         if (level == null) {
-            preserved.keys.removeAll(
-                setOf(
-                    "xPos",
-                    "yPos",
-                    "zPos",
-                    "LastUpdate",
-                    "InhabitedTime",
-                    "Status",
-                    "sections",
-                    "isLightOn",
-                    "block_entities",
-                    "entities",
-                    "structures",
-                    "Heightmaps",
-                    "UpgradeData",
-                    "blending_data",
-                    "below_zero_retrogen",
-                ),
-            )
+            preserved.keys.removeAll(consumedContentKeys)
         } else {
             preserved.putAll(
                 level.value.filterKeys {
-                    it !in setOf(
-                        "xPos",
-                        "yPos",
-                        "zPos",
-                        "LastUpdate",
-                        "InhabitedTime",
-                        "Status",
-                        "sections",
-                        "Sections",
-                        "isLightOn",
-                        "block_entities",
-                        "TileEntities",
-                        "entities",
-                        "Entities",
-                        "structures",
-                        "Structures",
-                        "Heightmaps",
-                        "UpgradeData",
-                        "blending_data",
-                        "below_zero_retrogen",
-                    )
+                    it !in consumedContentKeys
                 },
             )
         }
         return preserved
     }
 
-    private fun decodeBlockStateContainer(container: CompoundTag?): PaletteContainer<BlockStateRef>? {
-        container ?: return null
+    private fun decodeBlockStateContainer(container: Tag?): PaletteContainer<BlockStateRef>? {
+        val typedContainer = container as? CompoundTag ?: return null
+        val container = typedContainer
         val paletteTag =
             container["palette"] as? ListTag<*>
                 ?: throw ChunkDecodeException("block_states palette must be a TAG_List")
@@ -252,8 +290,9 @@ object ChunkCodec {
         )
     }
 
-    private fun decodeBiomeContainer(container: CompoundTag?): PaletteContainer<BiomeRef>? {
-        container ?: return null
+    private fun decodeBiomeContainer(container: Tag?): PaletteContainer<BiomeRef>? {
+        val typedContainer = container as? CompoundTag ?: return null
+        val container = typedContainer
         val paletteTag =
             container["palette"] as? ListTag<*>
                 ?: throw ChunkDecodeException("biomes palette must be a TAG_List")
@@ -293,8 +332,12 @@ object ChunkCodec {
         )
     }
 
-    private fun decodeHeightmaps(heightmapsTag: CompoundTag?): Pair<Map<String, LongArray>, Map<String, Tag>> {
-        heightmapsTag ?: return emptyMap<String, LongArray>() to emptyMap()
+    private fun decodeHeightmaps(
+        content: CompoundTag,
+        consumedContentKeys: MutableSet<String>,
+    ): Pair<Map<String, LongArray>, Map<String, Tag>> {
+        val heightmapsTag = content["Heightmaps"] as? CompoundTag ?: return emptyMap<String, LongArray>() to emptyMap()
+        consumedContentKeys += "Heightmaps"
         val known = LinkedHashMap<String, LongArray>()
         val unknown = LinkedHashMap<String, Tag>()
         for ((key, value) in heightmapsTag.value) {
@@ -312,10 +355,26 @@ object ChunkCodec {
     private fun encodeSection(section: ChunkSection): CompoundTag {
         val values = LinkedHashMap<String, Tag>()
         values.putAll(section.preservedUnknownFields)
-        section.blockStates?.let { values["block_states"] = encodeBlockStateContainer(it) } ?: values.remove("block_states")
-        section.biomes?.let { values["biomes"] = encodeBiomeContainer(it) } ?: values.remove("biomes")
-        section.blockLight?.let { values["BlockLight"] = byteArrayTagOf(it.copyOf()) } ?: values.remove("BlockLight")
-        section.skyLight?.let { values["SkyLight"] = byteArrayTagOf(it.copyOf()) } ?: values.remove("SkyLight")
+        section.blockStates?.let { values["block_states"] = encodeBlockStateContainer(it) } ?: run {
+            if ("block_states" !in section.preservedUnknownFields) {
+                values.remove("block_states")
+            }
+        }
+        section.biomes?.let { values["biomes"] = encodeBiomeContainer(it) } ?: run {
+            if ("biomes" !in section.preservedUnknownFields) {
+                values.remove("biomes")
+            }
+        }
+        section.blockLight?.let { values["BlockLight"] = byteArrayTagOf(it.copyOf()) } ?: run {
+            if ("BlockLight" !in section.preservedUnknownFields) {
+                values.remove("BlockLight")
+            }
+        }
+        section.skyLight?.let { values["SkyLight"] = byteArrayTagOf(it.copyOf()) } ?: run {
+            if ("SkyLight" !in section.preservedUnknownFields) {
+                values.remove("SkyLight")
+            }
+        }
         values["Y"] = encodeIntLike(section.y, section.rawYTag)
         return CompoundTag(values.toMutableMap())
     }
@@ -344,18 +403,43 @@ object ChunkCodec {
             }
         values.putAll(blockState.preservedUnknownFields)
         values["Name"] = stringTagOf(blockState.name)
-        val rawProperties = (values["Properties"] as? CompoundTag)?.value.orEmpty()
-        val encodedProperties =
-            rawProperties
-                .filterValues { it !is StringTag }
-                .toMutableMap()
-        for ((key, value) in blockState.properties) {
-            encodedProperties[key] = stringTagOf(value)
-        }
-        if (encodedProperties.isNotEmpty()) {
-            values["Properties"] = CompoundTag(LinkedHashMap(encodedProperties).toMutableMap())
-        } else {
-            values.remove("Properties")
+        when (val existingProperties = values["Properties"]) {
+            null -> {
+                if (blockState.properties.isNotEmpty()) {
+                    values["Properties"] =
+                        CompoundTag(
+                            blockState.properties
+                                .mapValuesTo(LinkedHashMap()) { (_, value) -> stringTagOf(value) }
+                                .toMutableMap(),
+                        )
+                }
+            }
+
+            is CompoundTag -> {
+                val encodedProperties =
+                    existingProperties.value
+                        .filterValues { it !is StringTag }
+                        .toMutableMap()
+                for ((key, value) in blockState.properties) {
+                    encodedProperties[key] = stringTagOf(value)
+                }
+                if (encodedProperties.isNotEmpty()) {
+                    values["Properties"] = CompoundTag(LinkedHashMap(encodedProperties).toMutableMap())
+                } else {
+                    values.remove("Properties")
+                }
+            }
+
+            else -> {
+                if (blockState.properties.isNotEmpty()) {
+                    values["Properties"] =
+                        CompoundTag(
+                            blockState.properties
+                                .mapValuesTo(LinkedHashMap()) { (_, value) -> stringTagOf(value) }
+                                .toMutableMap(),
+                        )
+                }
+            }
         }
         return CompoundTag(values.toMutableMap())
     }
@@ -373,14 +457,29 @@ object ChunkCodec {
 
     private fun CompoundTag.intLike(name: String): Int? = this[name]?.intLike()
 
-    private fun CompoundTag.listOfCompounds(vararg keys: String): List<CompoundTag> {
+    private fun decodeCompoundList(
+        content: CompoundTag,
+        consumedContentKeys: MutableSet<String>,
+        vararg keys: String,
+    ): List<CompoundTag> {
+        val entry = content.firstCompoundListTag(*keys) ?: return emptyList()
+        consumedContentKeys += entry.first
+        return entry.second
+    }
+
+    private fun decodeCompoundField(
+        content: CompoundTag,
+        consumedContentKeys: MutableSet<String>,
+        vararg keys: String,
+    ): CompoundTag? {
         for (key in keys) {
-            val list = getList<CompoundTag>(key)
-            if (list != null) {
-                return list
+            val tag = content[key]
+            if (tag is CompoundTag) {
+                consumedContentKeys += key
+                return tag
             }
         }
-        return emptyList()
+        return null
     }
 
     private fun CompoundTag.firstCompound(vararg keys: String): CompoundTag? =
@@ -388,6 +487,16 @@ object ChunkCodec {
 
     private fun CompoundTag.firstTag(vararg keys: String): Tag? =
         keys.firstNotNullOfOrNull { this[it] }
+
+    private fun CompoundTag.firstCompoundListTag(vararg keys: String): Pair<String, List<CompoundTag>>? {
+        for (key in keys) {
+            val list = getList<CompoundTag>(key)
+            if (list != null) {
+                return key to list
+            }
+        }
+        return null
+    }
 
     private fun Tag.intLike(): Int? =
         when (this) {
