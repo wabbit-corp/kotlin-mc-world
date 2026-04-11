@@ -36,6 +36,30 @@ class ChunkMetadataScannerTest {
     }
 
     @Test
+    fun `scan reads root sections from capitalized legacy alias when modern key is absent`() {
+        val namedBytes =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Status" to stringTagOf("minecraft:full"),
+                "xPos" to intTagOf(12),
+                "zPos" to intTagOf(-3),
+                "Sections" to
+                    listTagOf(
+                        compoundTagOf("Y" to intTagOf(-4)),
+                        compoundTagOf("Y" to intTagOf(0)),
+                    ),
+            ).toByteArray("chunk")
+
+        val metadata = ChunkMetadataScanner.scanNamedChunkNbt(namedBytes)
+
+        assertEquals(4189, metadata.dataVersion)
+        assertEquals("minecraft:full", metadata.status)
+        assertEquals(12, metadata.xPos)
+        assertEquals(-3, metadata.zPos)
+        assertEquals(listOf(-4, 0), metadata.sectionYValues)
+    }
+
+    @Test
     fun `scan reads legacy level wrapped chunk metadata fields`() {
         val namedBytes =
             compoundTagOf(

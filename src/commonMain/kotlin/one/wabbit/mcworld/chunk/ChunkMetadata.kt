@@ -4,6 +4,7 @@ import one.wabbit.mcworld.McWorldFormatException
 import one.wabbit.mcworld.compat.WorldCompatibilityProfile
 import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
 import one.wabbit.nbt.NBTScan
+import one.wabbit.nbt.NbtSelectedCompound
 import one.wabbit.nbt.NbtScanException
 import one.wabbit.nbt.nbtSelection
 
@@ -28,6 +29,9 @@ object ChunkMetadataScanner {
             intLike("xPos")
             intLike("zPos")
             listOfCompounds("sections") {
+                intLike("Y")
+            }
+            listOfCompounds("Sections") {
                 intLike("Y")
             }
             compound("Level") {
@@ -61,14 +65,9 @@ object ChunkMetadataScanner {
         val content = level ?: selected
         val sectionYValues =
             if (level != null) {
-                buildList {
-                    addAll(level.compounds("sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.sections[].Y") })
-                    addAll(level.compounds("Sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.Sections[].Y") })
-                }
+                levelSectionYValues(level)
             } else {
-                selected
-                    .compounds("sections")
-                    .mapNotNull { section -> section.intLike("Y").toExactIntOrNull("sections[].Y") }
+                rootSectionYValues(selected)
             }
         return ChunkMetadata(
             dataVersion = dataVersion,
@@ -78,6 +77,22 @@ object ChunkMetadataScanner {
             sectionYValues = sectionYValues,
         )
     }
+}
+
+private fun rootSectionYValues(selected: NbtSelectedCompound): List<Int> {
+    val modern = selected.compounds("sections")
+    if (modern.isNotEmpty()) {
+        return modern.mapNotNull { section -> section.intLike("Y").toExactIntOrNull("sections[].Y") }
+    }
+    return selected.compounds("Sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Sections[].Y") }
+}
+
+private fun levelSectionYValues(level: NbtSelectedCompound): List<Int> {
+    val modern = level.compounds("sections")
+    if (modern.isNotEmpty()) {
+        return modern.mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.sections[].Y") }
+    }
+    return level.compounds("Sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.Sections[].Y") }
 }
 
 private fun Long?.toExactIntOrNull(fieldName: String): Int? {
