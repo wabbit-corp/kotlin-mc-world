@@ -261,4 +261,40 @@ class RegionBlobStoreJvmTest {
             store.writeMutableChunk(RegionLocalChunkPosition(4, 9), mutable)
         }
     }
+
+    @Test
+    fun `same size chunk rewrites reuse the existing sector allocation`() {
+        val tempDir = Files.createTempDirectory("mcworld-reuse-sector")
+        val regionPath = Path(tempDir.resolve("region").resolve("r.0.0.mca").toString())
+        val store = RegionBlobStore.fromRegionPath(regionPath)
+        val payloadBytes =
+            compoundTagOf(
+                "DataVersion" to intTagOf(4189),
+                "Status" to stringTagOf("minecraft:full"),
+                "xPos" to intTagOf(4),
+                "zPos" to intTagOf(9),
+                "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+            ).toByteArray("chunk")
+        val local = RegionLocalChunkPosition(4, 9)
+
+        store.writeChunk(
+            local = local,
+            payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
+            timestampSeconds = 123L,
+        )
+        val firstLocation = store.readHeader().entryAt(local).location
+        val firstFileSize = Files.size(tempDir.resolve("region").resolve("r.0.0.mca"))
+
+        store.writeChunk(
+            local = local,
+            payload = RegionChunkPayload.fromUncompressed(payloadBytes, compression = RegionCompression.ZLIB),
+            timestampSeconds = 124L,
+        )
+        val secondHeader = store.readHeader().entryAt(local)
+        val secondFileSize = Files.size(tempDir.resolve("region").resolve("r.0.0.mca"))
+
+        assertEquals(firstLocation, secondHeader.location)
+        assertEquals(124L, secondHeader.timestampSeconds)
+        assertEquals(firstFileSize, secondFileSize)
+    }
 }

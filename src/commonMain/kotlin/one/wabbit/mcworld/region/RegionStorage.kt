@@ -352,7 +352,8 @@ class RegionBlobStore(
         Filesystem.openReadWrite(path, create = true).use { handle ->
             ensureInitialized(handle)
             val header = readHeader(handle)
-            val sectorMap = buildSectorMap(handle, header)
+            val previousChunk = header.entryAt(local)
+            val sectorMap = buildSectorMap(handle, header, excludedLocal = local)
             val storedBytes = createStoredChunkBytes(payload)
             val requiresExternal = sectorsForByteCount(storedBytes.size.toLong()) >= RegionConstants.EXTERNAL_CHUNK_THRESHOLD_SECTORS
             val newLocation =
@@ -373,7 +374,6 @@ class RegionBlobStore(
             handle.writeFullyAt(0L, updatedHeader.toByteArray())
             handle.sync(SyncMode.FULL)
 
-            val previousChunk = header.entryAt(local)
             if (previousChunk.isPresent && isExternalChunk(handle, previousChunk.location)) {
                 val previousExternalPath = externalChunkPath(local)
                 if (!requiresExternal) {
@@ -500,11 +500,15 @@ class RegionBlobStore(
     private fun buildSectorMap(
         handle: FileHandle,
         header: RegionHeader,
+        excludedLocal: RegionLocalChunkPosition? = null,
     ): SectorMap {
         val fileSectors = maxOf(RegionConstants.HEADER_SECTORS, sectorsForByteCount(handle.size()))
         val sectorMap = SectorMap(fileSectors + 1)
         sectorMap.markUsed(0, RegionConstants.HEADER_SECTORS)
         for (index in 0 until RegionConstants.CHUNKS_PER_REGION) {
+            if (excludedLocal?.index == index) {
+                continue
+            }
             val location = header.locationAt(index)
             if (!location.isPresent) {
                 continue
