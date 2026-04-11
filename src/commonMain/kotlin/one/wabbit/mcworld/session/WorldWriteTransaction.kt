@@ -9,6 +9,7 @@ import one.wabbit.filesystem.ReplaceDurability
 import one.wabbit.filesystem.SyncMode
 import one.wabbit.filesystem.FileRangeLock
 import one.wabbit.filesystem.LockKind
+import one.wabbit.filesystem.copyTo
 import one.wabbit.filesystem.readFullyAt
 import one.wabbit.filesystem.use
 import one.wabbit.filesystem.writeFullyAt
@@ -117,26 +118,27 @@ class WorldWriteTransaction internal constructor(
             validateExpectedTargetStates()
 
             val durability = classifyDurability()
-            val plan =
+            val scratchRoot = createTransactionRoot(world.root, STAGING_DIRECTORY_NAME)
+
+            try {
+                val plan = buildPreparedPlan(scratchRoot)
+
                 when (safety) {
-                    WorldTransactionSafety.NONE -> buildPreparedPlan(createTransactionRoot(world.root, STAGING_DIRECTORY_NAME))
-                    WorldTransactionSafety.BEST_EFFORT -> buildPreparedPlan(createTransactionRoot(world.root, STAGING_DIRECTORY_NAME))
-                    WorldTransactionSafety.JOURNALED -> buildPreparedPlan(createTransactionRoot(world.root, STAGING_DIRECTORY_NAME))
+                    WorldTransactionSafety.NONE -> applyDirect(plan)
+                    WorldTransactionSafety.BEST_EFFORT -> applyBestEffort(plan)
+                    WorldTransactionSafety.JOURNALED -> applyJournaled(plan)
                 }
 
-            when (safety) {
-                WorldTransactionSafety.NONE -> applyDirect(plan)
-                WorldTransactionSafety.BEST_EFFORT -> applyBestEffort(plan)
-                WorldTransactionSafety.JOURNALED -> applyJournaled(plan)
+                WorldWriteCommitResult(
+                    safety = safety,
+                    regularFileCommits = plan.regularFileCommits,
+                    regionCommits = plan.regionCommits,
+                    deleteCommits = plan.deleteCommits,
+                    durability = durability,
+                )
+            } finally {
+                Filesystem.delete(scratchRoot, recursive = true, ignoreMissing = true)
             }
-
-            WorldWriteCommitResult(
-                safety = safety,
-                regularFileCommits = plan.regularFileCommits,
-                regionCommits = plan.regionCommits,
-                deleteCommits = plan.deleteCommits,
-                durability = durability,
-            )
         }
     }
 
@@ -309,7 +311,6 @@ class WorldWriteTransaction internal constructor(
         }
 
         val finalStore = RegionBlobStore(target.region, target.regionPath, target.externalDirectory)
-        val stagedRegionBytes = readWholeFileIfPresent(stagedRegionPath)
         val externalUpserts = ArrayList<ExternalReplace>()
         val externalDeletes = ArrayList<Path>()
 
@@ -320,7 +321,7 @@ class WorldWriteTransaction internal constructor(
                 externalUpserts +=
                     ExternalReplace(
                         path = finalStore.externalChunkPath(local),
-                        bytes = staged.payload.bytes.copyOf(),
+                        source = stagingStore.externalChunkPath(local),
                     )
             }
             if (previous?.external == true && staged?.external != true) {
@@ -332,11 +333,9 @@ class WorldWriteTransaction internal constructor(
             operations =
                 buildList {
                     for (external in externalUpserts.sortedBy { it.path.toString() }) {
-                        add(PreparedFileOperation.Replace(external.path, external.bytes))
+                        add(PreparedFileOperation.ReplaceFromPath(external.path, external.source))
                     }
-                    if (stagedRegionBytes != null) {
-                        add(PreparedFileOperation.Replace(target.regionPath, stagedRegionBytes))
-                    }
+                    add(PreparedFileOperation.ReplaceFromPath(target.regionPath, stagedRegionPath))
                     for (path in externalDeletes.sortedBy { it.toString() }) {
                         add(PreparedFileOperation.Delete(path))
                     }
@@ -361,44 +360,36 @@ class WorldWriteTransaction internal constructor(
     private fun buildPreparedPlan(scratchRoot: Path): PreparedTransactionPlan {
         val operations = ArrayList<PreparedFileOperation>()
         var regularFileCommits = 0
-        val regionCommits: Int
+        if (stagedRegionMutations.isNotEmpty()) {
+            Filesystem.createDirectories(scratchRoot)
+        }
 
-        try {
-            if (stagedRegionMutations.isNotEmpty()) {
-                Filesystem.createDirectories(scratchRoot)
-            }
+        val preparedRegionCommits =
+            stagedRegionMutations.entries
+                .sortedBy { it.key.regionPath.toString() }
+                .map { (target, mutations) -> prepareRegionCommit(scratchRoot, target, mutations) }
 
-            val preparedRegionCommits =
-                stagedRegionMutations.entries
-                    .sortedBy { it.key.regionPath.toString() }
-                    .map { (target, mutations) -> prepareRegionCommit(scratchRoot, target, mutations) }
-
-            stagedLevelDat?.let { levelDat ->
-                if (levelDat.createOldBackup) {
-                    val existingBytes = readWholeFileIfPresent(world.levelDatPath)
-                    if (existingBytes != null) {
-                        operations += PreparedFileOperation.Replace(world.levelDatOldPath, existingBytes)
-                        regularFileCommits++
-                    }
+        stagedLevelDat?.let { levelDat ->
+            if (levelDat.createOldBackup) {
+                val existingBytes = readWholeFileIfPresent(world.levelDatPath)
+                if (existingBytes != null) {
+                    operations += PreparedFileOperation.ReplaceBytes(world.levelDatOldPath, existingBytes)
+                    regularFileCommits++
                 }
             }
+        }
 
-            for ((path, bytes) in stagedFileWrites.entries.sortedBy { it.key.toString() }) {
-                operations += PreparedFileOperation.Replace(path, bytes)
-                regularFileCommits++
-            }
+        for ((path, bytes) in stagedFileWrites.entries.sortedBy { it.key.toString() }) {
+            operations += PreparedFileOperation.ReplaceBytes(path, bytes)
+            regularFileCommits++
+        }
 
-            for (prepared in preparedRegionCommits) {
-                operations += prepared.operations
-            }
+        for (prepared in preparedRegionCommits) {
+            operations += prepared.operations
+        }
 
-            for (path in stagedDeletes.sortedBy { it.toString() }) {
-                operations += PreparedFileOperation.Delete(path)
-            }
-
-            regionCommits = preparedRegionCommits.size
-        } finally {
-            Filesystem.delete(scratchRoot, recursive = true, ignoreMissing = true)
+        for (path in stagedDeletes.sortedBy { it.toString() }) {
+            operations += PreparedFileOperation.Delete(path)
         }
 
         val deleteCommits = operations.count { it is PreparedFileOperation.Delete }
@@ -406,7 +397,7 @@ class WorldWriteTransaction internal constructor(
         return PreparedTransactionPlan(
             operations = operations,
             regularFileCommits = regularFileCommits,
-            regionCommits = regionCommits,
+            regionCommits = preparedRegionCommits.size,
             deleteCommits = deleteCommits,
         )
     }
@@ -442,7 +433,8 @@ class WorldWriteTransaction internal constructor(
     private fun applyDirect(plan: PreparedTransactionPlan) {
         for (operation in plan.operations) {
             when (operation) {
-                is PreparedFileOperation.Replace -> directWriteBytes(operation.target, operation.bytes)
+                is PreparedFileOperation.ReplaceBytes -> directWriteBytes(operation.target, operation.bytes)
+                is PreparedFileOperation.ReplaceFromPath -> directReplaceFromPath(operation.target, operation.source)
                 is PreparedFileOperation.Delete -> Filesystem.delete(operation.target, recursive = false, ignoreMissing = true)
             }
         }
@@ -471,10 +463,20 @@ class WorldWriteTransaction internal constructor(
             val journalEntries = ArrayList<JournalEntry>(plan.operations.size)
             for (operation in plan.operations) {
                 when (operation) {
-                    is PreparedFileOperation.Replace -> {
+                    is PreparedFileOperation.ReplaceBytes -> {
                         val targetRelativePath = worldRelativePath(operation.target)
                         val payloadPath = stagedPath(payloadRoot, operation.target)
                         Filesystem.atomicReplaceBytes(payloadPath, operation.bytes)
+                        val payloadRelativePath =
+                            pathRelativeTo(journalRoot, payloadPath)
+                                ?: throw IllegalStateException("Journal payload path escaped journal root: $payloadPath")
+                        journalEntries += JournalEntry.Replace(targetRelativePath, payloadRelativePath)
+                    }
+
+                    is PreparedFileOperation.ReplaceFromPath -> {
+                        val targetRelativePath = worldRelativePath(operation.target)
+                        val payloadPath = stagedPath(payloadRoot, operation.target)
+                        atomicReplaceFromPath(payloadPath, operation.source)
                         val payloadRelativePath =
                             pathRelativeTo(journalRoot, payloadPath)
                                 ?: throw IllegalStateException("Journal payload path escaped journal root: $payloadPath")
@@ -505,7 +507,8 @@ class WorldWriteTransaction internal constructor(
 
     private fun applyBestEffort(operation: PreparedFileOperation) {
         when (operation) {
-            is PreparedFileOperation.Replace -> Filesystem.atomicReplaceBytes(operation.target, operation.bytes)
+            is PreparedFileOperation.ReplaceBytes -> Filesystem.atomicReplaceBytes(operation.target, operation.bytes)
+            is PreparedFileOperation.ReplaceFromPath -> atomicReplaceFromPath(operation.target, operation.source)
             is PreparedFileOperation.Delete -> {
                 Filesystem.delete(operation.target, recursive = false, ignoreMissing = true)
                 syncParentDirectoryIfSupported(operation.target)
@@ -645,7 +648,7 @@ private sealed interface StagedRegionMutation {
 
 private data class ExternalReplace(
     val path: Path,
-    val bytes: ByteArray,
+    val source: Path,
 )
 
 private data class PreparedRegionCommit(
@@ -660,9 +663,14 @@ private data class PreparedTransactionPlan(
 )
 
 private sealed interface PreparedFileOperation {
-    data class Replace(
+    data class ReplaceBytes(
         val target: Path,
         val bytes: ByteArray,
+    ) : PreparedFileOperation
+
+    data class ReplaceFromPath(
+        val target: Path,
+        val source: Path,
     ) : PreparedFileOperation
 
     data class Delete(
@@ -685,13 +693,11 @@ private fun copyFileIfPresent(
     source: Path,
     target: Path,
 ) {
-    val bytes = readWholeFileIfPresent(source) ?: return
-    pathParentOf(target)?.let(Filesystem::createDirectories)
-    Filesystem.openWriteOnly(target, create = true, truncateExisting = true).use { handle ->
-        handle.writeFullyAt(0L, bytes)
-        handle.truncate(bytes.size.toLong())
-        handle.sync(SyncMode.FULL)
+    if (!Filesystem.exists(source)) {
+        return
     }
+    Filesystem.copy(source, target, replaceExisting = true, createParentDirectories = true)
+    Filesystem.openReadWrite(target).use { it.sync(SyncMode.FULL) }
 }
 
 private fun readWholeFileIfPresent(path: Path): ByteArray? {
@@ -740,7 +746,8 @@ internal fun recoverJournaledTransactions(world: WorldDirectory): WorldJournalRe
             val operations = parseJournalManifest(manifestBytes).map { it.toPreparedOperation(world, txDirectory) }
             for (operation in operations) {
                 when (operation) {
-                    is PreparedFileOperation.Replace -> Filesystem.atomicReplaceBytes(operation.target, operation.bytes)
+                    is PreparedFileOperation.ReplaceBytes -> Filesystem.atomicReplaceBytes(operation.target, operation.bytes)
+                    is PreparedFileOperation.ReplaceFromPath -> atomicReplaceFromPath(operation.target, operation.source)
                     is PreparedFileOperation.Delete -> {
                         Filesystem.delete(operation.target, recursive = false, ignoreMissing = true)
                         syncParentDirectoryIfSupportedStatic(operation.target)
@@ -770,6 +777,24 @@ private fun directWriteBytes(
     Filesystem.openWriteOnly(path, create = true, truncateExisting = true).use { handle ->
         handle.writeFullyAt(0L, bytes)
         handle.truncate(bytes.size.toLong())
+    }
+}
+
+private fun directReplaceFromPath(
+    target: Path,
+    source: Path,
+) {
+    Filesystem.copy(source, target, replaceExisting = true, createParentDirectories = true)
+}
+
+private fun atomicReplaceFromPath(
+    target: Path,
+    source: Path,
+) {
+    Filesystem.atomicReplace(target) { handle, _ ->
+        Filesystem.openReadOnly(source).use { input ->
+            input.copyTo(handle)
+        }
     }
 }
 
@@ -938,18 +963,20 @@ private fun JournalEntry.toPreparedOperation(
 ): PreparedFileOperation =
     when (this) {
         is JournalEntry.Replace ->
-            PreparedFileOperation.Replace(
+            PreparedFileOperation.ReplaceFromPath(
                 target =
                     try {
                         resolveRelativePath(world.root, targetRelativePath)
                     } catch (e: IllegalArgumentException) {
                         throw WorldJournalFormatException("Journal target path escaped world root: $targetRelativePath", e)
                     },
-                bytes =
+                source =
                     try {
                         val payloadPath = resolveRelativePath(txDirectory, payloadRelativePath)
-                        readWholeFileIfPresent(payloadPath)
-                            ?: throw WorldJournalFormatException("Missing journal payload $payloadRelativePath in $txDirectory")
+                        if (!Filesystem.exists(payloadPath)) {
+                            throw WorldJournalFormatException("Missing journal payload $payloadRelativePath in $txDirectory")
+                        }
+                        payloadPath
                     } catch (e: IllegalArgumentException) {
                         throw WorldJournalFormatException("Journal payload path escaped journal root: $payloadRelativePath", e)
                     },
