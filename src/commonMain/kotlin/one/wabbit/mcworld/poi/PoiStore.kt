@@ -30,7 +30,7 @@ class PoiStore internal constructor(
 
     fun writeChunk(
         chunk: PoiChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate),
     ) {
         compatibility.validateWriteCompression(compression, "POI chunk ${chunk.chunkCoordinate}")

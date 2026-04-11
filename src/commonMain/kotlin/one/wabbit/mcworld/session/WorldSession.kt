@@ -91,7 +91,7 @@ class DimensionSession(
 
     fun writeChunk(
         chunk: ChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
@@ -105,7 +105,7 @@ class DimensionSession(
 
     fun writeChunk(
         chunk: MutableChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
@@ -129,7 +129,7 @@ class DimensionSession(
 
     fun writeEntityChunk(
         chunk: EntityChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {
@@ -156,7 +156,7 @@ class DimensionSession(
 
     fun writePoiChunk(
         chunk: PoiChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long? = null,
     ) {
         withWorldWriteLock(dimension.worldRoot) {

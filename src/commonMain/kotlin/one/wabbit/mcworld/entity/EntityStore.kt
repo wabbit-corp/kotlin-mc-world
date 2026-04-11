@@ -32,7 +32,7 @@ class EntityChunkStore internal constructor(
 
     fun writeChunk(
         chunk: EntityChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = compatibility.preferredWriteCompression,
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate),
     ) {
         compatibility.validateWriteCompression(compression, "Entity chunk ${chunk.chunkCoordinate}")

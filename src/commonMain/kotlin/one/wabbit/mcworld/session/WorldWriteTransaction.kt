@@ -554,6 +554,8 @@ class WorldWriteTransaction internal constructor(
             }
         }
     }
+
+    internal fun preferredWriteCompression(): RegionCompression = compatibility.preferredWriteCompression
 }
 
 class DimensionWriteTransaction internal constructor(
@@ -562,13 +564,13 @@ class DimensionWriteTransaction internal constructor(
 ) {
     fun stageChunk(
         chunk: ChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = transaction.preferredWriteCompression(),
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK),
     ) {
         transaction.stageChunkWrite(dimension, chunk, compression, timestampSeconds)
     }
 
-    fun stageChunk(chunk: MutableChunkDataEnvelope, compression: RegionCompression = RegionCompression.ZLIB, timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK)) {
+    fun stageChunk(chunk: MutableChunkDataEnvelope, compression: RegionCompression = transaction.preferredWriteCompression(), timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.CHUNK)) {
         stageChunk(chunk.toImmutable(), compression, timestampSeconds)
     }
 
@@ -578,7 +580,7 @@ class DimensionWriteTransaction internal constructor(
 
     fun stageEntityChunk(
         chunk: EntityChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = transaction.preferredWriteCompression(),
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.ENTITY),
     ) {
         transaction.stageEntityChunkWrite(dimension, chunk, compression, timestampSeconds)
@@ -590,7 +592,7 @@ class DimensionWriteTransaction internal constructor(
 
     fun stagePoiChunk(
         chunk: PoiChunkDataEnvelope,
-        compression: RegionCompression = RegionCompression.ZLIB,
+        compression: RegionCompression = transaction.preferredWriteCompression(),
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate, RegionDataKind.POI),
     ) {
         transaction.stagePoiChunkWrite(dimension, chunk, compression, timestampSeconds)
