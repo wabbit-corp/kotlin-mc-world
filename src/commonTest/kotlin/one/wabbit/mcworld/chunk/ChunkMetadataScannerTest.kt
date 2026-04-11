@@ -63,6 +63,36 @@ class ChunkMetadataScannerTest {
     }
 
     @Test
+    fun `scan prefers level wrapped metadata when both root and level fields exist`() {
+        val namedBytes =
+            compoundTagOf(
+                "DataVersion" to intTagOf(2865),
+                "Status" to stringTagOf("root-status"),
+                "xPos" to intTagOf(99),
+                "zPos" to intTagOf(98),
+                "sections" to listTagOf(compoundTagOf("Y" to intTagOf(12))),
+                "Level" to
+                    compoundTagOf(
+                        "Status" to stringTagOf("level-status"),
+                        "xPos" to intTagOf(12),
+                        "zPos" to intTagOf(-3),
+                        "Sections" to
+                            listTagOf(
+                                compoundTagOf("Y" to intTagOf(-1)),
+                                compoundTagOf("Y" to intTagOf(0)),
+                            ),
+                    ),
+            ).toByteArray("chunk")
+
+        val metadata = ChunkMetadataScanner.scanNamedChunkNbt(namedBytes)
+
+        assertEquals("level-status", metadata.status)
+        assertEquals(12, metadata.xPos)
+        assertEquals(-3, metadata.zPos)
+        assertEquals(listOf(-1, 0), metadata.sectionYValues)
+    }
+
+    @Test
     fun `scan rejects out of range integer like fields instead of wrapping`() {
         val overflowingDataVersion =
             compoundTagOf(

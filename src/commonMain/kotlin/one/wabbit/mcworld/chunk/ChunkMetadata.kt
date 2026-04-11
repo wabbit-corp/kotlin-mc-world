@@ -58,23 +58,24 @@ object ChunkMetadataScanner {
         val level = selected.compound("Level")
         val dataVersion = selected.intLike("DataVersion").toExactIntOrNull("DataVersion")
         compatibility.validateDataVersion(dataVersion, "Chunk")
-        val rootSections =
-            selected
-                .compounds("sections")
-                .mapNotNull { section -> section.intLike("Y").toExactIntOrNull("sections[].Y") }
-        val levelSections =
-            buildList {
-                if (level != null) {
+        val content = level ?: selected
+        val sectionYValues =
+            if (level != null) {
+                buildList {
                     addAll(level.compounds("sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.sections[].Y") })
                     addAll(level.compounds("Sections").mapNotNull { section -> section.intLike("Y").toExactIntOrNull("Level.Sections[].Y") })
                 }
+            } else {
+                selected
+                    .compounds("sections")
+                    .mapNotNull { section -> section.intLike("Y").toExactIntOrNull("sections[].Y") }
             }
         return ChunkMetadata(
             dataVersion = dataVersion,
-            status = selected.string("Status") ?: level?.string("Status"),
-            xPos = selected.intLike("xPos").toExactIntOrNull("xPos") ?: level?.intLike("xPos").toExactIntOrNull("Level.xPos"),
-            zPos = selected.intLike("zPos").toExactIntOrNull("zPos") ?: level?.intLike("zPos").toExactIntOrNull("Level.zPos"),
-            sectionYValues = rootSections.ifEmpty { levelSections },
+            status = content.string("Status"),
+            xPos = content.intLike("xPos").toExactIntOrNull(if (level != null) "Level.xPos" else "xPos"),
+            zPos = content.intLike("zPos").toExactIntOrNull(if (level != null) "Level.zPos" else "zPos"),
+            sectionYValues = sectionYValues,
         )
     }
 }
