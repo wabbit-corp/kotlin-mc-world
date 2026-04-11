@@ -24,8 +24,8 @@ class EntityChunkStore internal constructor(
         val stored = regionStore(region).readChunk(local) ?: return null
         compatibility.validateReadCompression(stored.payload.compression, "Entity chunk $chunk")
         val decoded = EntityChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
-        require(decoded.chunkCoordinate == chunk) {
-            "Entity chunk at $chunk decoded as ${decoded.chunkCoordinate}"
+        if (decoded.chunkCoordinate != chunk) {
+            throw EntityChunkDecodeException("Entity chunk at $chunk decoded as ${decoded.chunkCoordinate}")
         }
         return decoded
     }

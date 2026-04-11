@@ -212,8 +212,8 @@ class RegionHeader private constructor(
             )
 
         fun parse(bytes: ByteArray): RegionHeader {
-            require(bytes.size == RegionConstants.HEADER_BYTES) {
-                "Expected ${RegionConstants.HEADER_BYTES} header bytes, got ${bytes.size}"
+            if (bytes.size != RegionConstants.HEADER_BYTES) {
+                throw RegionFormatException("Expected ${RegionConstants.HEADER_BYTES} header bytes, got ${bytes.size}")
             }
             val view = ByteArrayBinaryView(bytes)
             val packedLocations = IntArray(RegionConstants.CHUNKS_PER_REGION)
@@ -476,8 +476,8 @@ class RegionBlobStore(
             handle.sync(SyncMode.FULL)
             return
         }
-        require(size >= RegionConstants.HEADER_BYTES.toLong()) {
-            "Region file $path is smaller than the required ${RegionConstants.HEADER_BYTES}-byte header"
+        if (size < RegionConstants.HEADER_BYTES.toLong()) {
+            throw RegionFormatException("Region file $path is smaller than the required ${RegionConstants.HEADER_BYTES}-byte header")
         }
     }
 
@@ -510,11 +510,11 @@ class RegionBlobStore(
                 continue
             }
             val actualSectorCount = resolveActualSectorCount(handle, location, handle.size())
-            check(location.sectorOffset >= RegionConstants.HEADER_SECTORS) {
-                "Chunk $index in $path points into the region header"
+            if (location.sectorOffset < RegionConstants.HEADER_SECTORS) {
+                throw RegionFormatException("Chunk $index in $path points into the region header")
             }
-            check(sectorMap.markUsed(location.sectorOffset, actualSectorCount)) {
-                "Chunk $index in $path overlaps an already allocated sector range"
+            if (!sectorMap.markUsed(location.sectorOffset, actualSectorCount)) {
+                throw RegionFormatException("Chunk $index in $path overlaps an already allocated sector range")
             }
         }
         return sectorMap

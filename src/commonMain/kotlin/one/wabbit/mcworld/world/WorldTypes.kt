@@ -29,9 +29,11 @@ data class DimensionId(
         require(!path.startsWith('/')) { "path must not start with '/'" }
         require(!path.endsWith('/')) { "path must not end with '/'" }
         require(namespace != "." && namespace != "..") { "namespace must not be '.' or '..'" }
+        require(!namespace.startsWith('.')) { "namespace must not start with '.'" }
         path.split('/').forEach { segment ->
             require(segment.isNotEmpty()) { "path must not contain empty segments" }
             require(segment != "." && segment != "..") { "path must not contain '.' or '..' segments" }
+            require(!segment.startsWith('.')) { "path segments must not start with '.'" }
         }
     }
 

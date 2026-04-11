@@ -5,10 +5,14 @@ import kotlinx.io.files.Path
 import one.wabbit.mcworld.chunk.ChunkCodec
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.entity.EntityChunkDataEnvelope
+import one.wabbit.mcworld.entity.EntityChunkDecodeException
 import one.wabbit.mcworld.poi.BlockPosition
 import one.wabbit.mcworld.poi.PoiChunkDataEnvelope
+import one.wabbit.mcworld.poi.PoiChunkDecodeException
 import one.wabbit.mcworld.poi.PoiRecordData
 import one.wabbit.mcworld.poi.PoiSectionData
+import one.wabbit.mcworld.region.RegionChunkPayload
+import one.wabbit.mcworld.region.RegionCompression
 import one.wabbit.mcworld.region.RegionCoordinate
 import one.wabbit.mcworld.session.WorldSession
 import one.wabbit.nbt.CompoundTag
@@ -182,6 +186,92 @@ class WorldSessionJvmTest {
         }
         assertFailsWith<IllegalArgumentException> {
             overworld.writePoiChunk(invalidPoiChunk, timestampSeconds = 222L)
+        }
+    }
+
+    @Test
+    fun `entity chunk reads surface chunk coordinate corruption as entity decode exceptions`() {
+        val tempDir = Files.createTempDirectory("mcworld-entity-corrupt")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = session.dimension(DimensionId.OVERWORLD)
+        val targetChunk = ChunkCoordinate(3, -1)
+        val region = RegionCoordinate.fromChunk(targetChunk.x, targetChunk.z)
+        val local = region.localPositionOf(targetChunk.x, targetChunk.z)
+
+        val mismatchedChunk =
+            EntityChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(4, -1),
+                dataVersion = 4189,
+                entities = emptyList(),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+
+        overworld
+            .entities()
+            .regionStore(region)
+            .writeChunk(
+                local = local,
+                payload =
+                    RegionChunkPayload.fromUncompressed(
+                        one.wabbit.mcworld.entity.EntityChunkCodec.encodeNamedChunkNbt(mismatchedChunk),
+                        compression = RegionCompression.ZLIB,
+                    ),
+                timestampSeconds = 111L,
+            )
+
+        assertFailsWith<EntityChunkDecodeException> {
+            overworld.readEntityChunk(targetChunk)
+        }
+    }
+
+    @Test
+    fun `poi chunk reads surface record membership corruption as poi decode exceptions`() {
+        val tempDir = Files.createTempDirectory("mcworld-poi-corrupt")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = session.dimension(DimensionId.OVERWORLD)
+        val targetChunk = ChunkCoordinate(3, -1)
+        val region = RegionCoordinate.fromChunk(targetChunk.x, targetChunk.z)
+        val local = region.localPositionOf(targetChunk.x, targetChunk.z)
+
+        val invalidPoiChunk =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = targetChunk,
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 4,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(80, 70, -12),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = emptyMap(),
+                                    ),
+                                ),
+                            preservedUnknownFields = emptyMap(),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+
+        overworld
+            .poi()
+            .regionStore(region)
+            .writeChunk(
+                local = local,
+                payload =
+                    RegionChunkPayload.fromUncompressed(
+                        one.wabbit.mcworld.poi.PoiChunkCodec.encodeNamedChunkNbt(invalidPoiChunk),
+                        compression = RegionCompression.ZLIB,
+                    ),
+                timestampSeconds = 222L,
+            )
+
+        assertFailsWith<PoiChunkDecodeException> {
+            overworld.readPoiChunk(targetChunk)
         }
     }
 }

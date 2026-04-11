@@ -24,7 +24,7 @@ class PoiStore internal constructor(
         val stored = regionStore(region).readChunk(local) ?: return null
         compatibility.validateReadCompression(stored.payload.compression, "POI chunk $chunk")
         val decoded = PoiChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), chunk, compatibility)
-        validatePoiChunkRecordMembership(decoded)
+        validatePoiChunkRecordMembership(decoded, ::PoiChunkDecodeException)
         return decoded
     }
 

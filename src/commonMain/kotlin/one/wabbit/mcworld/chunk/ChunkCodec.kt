@@ -275,7 +275,9 @@ object ChunkCodec {
             container["palette"] as? ListTag<*>
                 ?: throw ChunkDecodeException("block_states palette must be a TAG_List")
         val rawPaletteTags = paletteTag.value.toList()
-        require(rawPaletteTags.isNotEmpty()) { "block_states palette must not be empty" }
+        if (rawPaletteTags.isEmpty()) {
+            throw ChunkDecodeException("block_states palette must not be empty")
+        }
         val palette =
             rawPaletteTags.map { tag ->
                 val compound = tag as? CompoundTag ?: throw ChunkDecodeException("block_states palette entries must be TAG_Compound")
@@ -326,7 +328,9 @@ object ChunkCodec {
             container["palette"] as? ListTag<*>
                 ?: throw ChunkDecodeException("biomes palette must be a TAG_List")
         val rawPaletteTags = paletteTag.value.toList()
-        require(rawPaletteTags.isNotEmpty()) { "biomes palette must not be empty" }
+        if (rawPaletteTags.isEmpty()) {
+            throw ChunkDecodeException("biomes palette must not be empty")
+        }
         val palette =
             rawPaletteTags.map { tag ->
                 when (tag) {

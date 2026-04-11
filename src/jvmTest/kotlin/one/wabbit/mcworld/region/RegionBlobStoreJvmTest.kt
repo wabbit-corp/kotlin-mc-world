@@ -169,6 +169,19 @@ class RegionBlobStoreJvmTest {
     }
 
     @Test
+    fun `truncated region headers fail with region format exceptions`() {
+        val tempDir = Files.createTempDirectory("mcworld-short-header")
+        val regionPath = tempDir.resolve("region").resolve("r.0.0.mca")
+        Files.createDirectories(regionPath.parent)
+        Files.write(regionPath, byteArrayOf(0x01), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)
+
+        val store = RegionBlobStore.fromRegionPath(Path(regionPath.toString()))
+        assertFailsWith<RegionFormatException> {
+            store.readHeader()
+        }
+    }
+
+    @Test
     fun `mutable chunk edits write back through region store`() {
         val tempDir = Files.createTempDirectory("mcworld-writeback")
         val regionPath = Path(tempDir.resolve("region").resolve("r.0.0.mca").toString())

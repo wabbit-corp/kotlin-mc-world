@@ -4,6 +4,7 @@ import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.ListTag
 import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.Tag
+import one.wabbit.nbt.TagType
 import one.wabbit.nbt.byteArrayTagOf
 import one.wabbit.nbt.byteTagOf
 import one.wabbit.nbt.compoundTagOf
@@ -622,6 +623,41 @@ class ChunkCodecTest {
         }
         assertFailsWith<ChunkDecodeException> {
             ChunkCodec.decodeNamedChunkNbt(missingBiomeData.toByteArray("chunk"))
+        }
+    }
+
+    @Test
+    fun `decode rejects empty block state and biome palettes with chunk decode exceptions`() {
+        val emptyBlockStatePalette =
+            compoundTagOf(
+                "xPos" to intTagOf(2),
+                "zPos" to intTagOf(3),
+                "sections" to
+                    listTagOf(
+                        compoundTagOf(
+                            "Y" to intTagOf(0),
+                            "block_states" to compoundTagOf("palette" to ListTag(TagType.Compound, mutableListOf())),
+                        ),
+                    ),
+            )
+        val emptyBiomePalette =
+            compoundTagOf(
+                "xPos" to intTagOf(2),
+                "zPos" to intTagOf(3),
+                "sections" to
+                    listTagOf(
+                        compoundTagOf(
+                            "Y" to intTagOf(0),
+                            "biomes" to compoundTagOf("palette" to ListTag(TagType.String, mutableListOf())),
+                        ),
+                    ),
+            )
+
+        assertFailsWith<ChunkDecodeException> {
+            ChunkCodec.decodeNamedChunkNbt(emptyBlockStatePalette.toByteArray("chunk"))
+        }
+        assertFailsWith<ChunkDecodeException> {
+            ChunkCodec.decodeNamedChunkNbt(emptyBiomePalette.toByteArray("chunk"))
         }
     }
 

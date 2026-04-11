@@ -13,11 +13,14 @@ data class PoiChunkDataEnvelope(
     fun section(y: Int): PoiSectionData? = sections.firstOrNull { it.y == y }
 }
 
-internal fun validatePoiChunkRecordMembership(chunk: PoiChunkDataEnvelope) {
+internal fun validatePoiChunkRecordMembership(
+    chunk: PoiChunkDataEnvelope,
+    exceptionFactory: (String) -> Throwable = ::IllegalArgumentException,
+) {
     for (section in chunk.sections) {
         for (record in section.records) {
-            require((record.position.x shr 4) == chunk.chunkCoordinate.x && (record.position.z shr 4) == chunk.chunkCoordinate.z) {
-                "POI record at ${record.position} does not belong to chunk ${chunk.chunkCoordinate}"
+            if ((record.position.x shr 4) != chunk.chunkCoordinate.x || (record.position.z shr 4) != chunk.chunkCoordinate.z) {
+                throw exceptionFactory("POI record at ${record.position} does not belong to chunk ${chunk.chunkCoordinate}")
             }
         }
     }
