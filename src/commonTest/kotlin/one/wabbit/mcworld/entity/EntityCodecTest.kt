@@ -1,15 +1,20 @@
 package one.wabbit.mcworld.entity
 
 import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.mcworld.compat.WorldCompatibilityException
+import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
+import one.wabbit.nbt.ByteTag
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.IntTag
 import one.wabbit.nbt.ListTag
 import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.StringTag
+import one.wabbit.nbt.byteTagOf
 import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intArrayTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.longTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -101,6 +106,34 @@ class EntityCodecTest {
 
         assertEquals("future-version", (encodedRoot["DataVersion"] as? StringTag)?.value)
         assertEquals(17, (encodedRoot["Entities"] as? IntTag)?.value)
+    }
+
+    @Test
+    fun `entity chunk accepts numeric like data version and reencodes it as int`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to byteTagOf(12),
+                "Position" to intArrayTagOf(intArrayOf(5, -1)),
+            )
+
+        val decoded = EntityChunkCodec.decode(root)
+        val encodedRoot = NBTSerialization.fromByteArray(EntityChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+
+        assertEquals(12, decoded.dataVersion)
+        assertEquals(12, (encodedRoot["DataVersion"] as? IntTag)?.value)
+    }
+
+    @Test
+    fun `entity chunk strict compatibility rejects future numeric like data version`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to longTagOf(WorldCompatibilityProfiles.CURRENT_SUPPORTED_DATA_VERSION.toLong() + 1L),
+                "Position" to intArrayTagOf(intArrayOf(5, -1)),
+            )
+
+        assertFailsWith<WorldCompatibilityException> {
+            EntityChunkCodec.decode(root, WorldCompatibilityProfiles.VanillaStrict)
+        }
     }
 
     @Test

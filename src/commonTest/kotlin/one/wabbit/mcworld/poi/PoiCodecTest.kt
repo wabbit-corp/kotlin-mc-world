@@ -1,6 +1,8 @@
 package one.wabbit.mcworld.poi
 
 import one.wabbit.mcworld.chunk.ChunkCoordinate
+import one.wabbit.mcworld.compat.WorldCompatibilityException
+import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
 import one.wabbit.nbt.ByteTag
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.IntTag
@@ -12,6 +14,7 @@ import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intArrayTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.listTagOf
+import one.wabbit.nbt.longTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -253,6 +256,34 @@ class PoiCodecTest {
         assertEquals("yes", (firstSection["Valid"] as? StringTag)?.value)
         assertEquals("many", (firstRecord["free_tickets"] as? StringTag)?.value)
         assertEquals("wrong-type-records", (secondSection["Records"] as? StringTag)?.value)
+    }
+
+    @Test
+    fun `poi chunk accepts numeric like data version and reencodes it as int`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to byteTagOf(12),
+                "Sections" to compoundTagOf(),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(0, 0))
+        val encodedRoot = NBTSerialization.fromByteArray(PoiChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+
+        assertEquals(12, decoded.dataVersion)
+        assertEquals(12, (encodedRoot["DataVersion"] as? IntTag)?.value)
+    }
+
+    @Test
+    fun `poi chunk strict compatibility rejects future numeric like data version`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to longTagOf(WorldCompatibilityProfiles.CURRENT_SUPPORTED_DATA_VERSION.toLong() + 1L),
+                "Sections" to compoundTagOf(),
+            )
+
+        assertFailsWith<WorldCompatibilityException> {
+            PoiChunkCodec.decode(root, ChunkCoordinate(0, 0), WorldCompatibilityProfiles.VanillaStrict)
+        }
     }
 
     @Test

@@ -7,8 +7,11 @@ import one.wabbit.mcworld.compat.WorldCompatibilityProfiles
 import one.wabbit.nbt.ByteTag
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.IntArrayTag
+import one.wabbit.nbt.IntTag
 import one.wabbit.nbt.ListTag
+import one.wabbit.nbt.LongTag
 import one.wabbit.nbt.NBTSerialization
+import one.wabbit.nbt.ShortTag
 import one.wabbit.nbt.StringTag
 import one.wabbit.nbt.Tag
 import one.wabbit.nbt.TagType
@@ -52,8 +55,8 @@ object PoiChunkCodec {
     ): PoiChunkDataEnvelope {
         val consumedTopLevelKeys = linkedSetOf<String>()
         val dataVersionTag = root["DataVersion"]
-        val dataVersion = (dataVersionTag as? one.wabbit.nbt.IntTag)?.value
-        if (dataVersionTag is one.wabbit.nbt.IntTag) {
+        val dataVersion = dataVersionTag?.intLike("DataVersion")
+        if (dataVersionTag.isNumericTag()) {
             consumedTopLevelKeys += "DataVersion"
         }
         compatibility.validateDataVersion(dataVersion, "POI chunk")
@@ -217,3 +220,19 @@ object PoiChunkCodec {
 
     private fun <T> List<T>?.orEmpty(): List<T> = this ?: emptyList()
 }
+
+private fun Tag.intLike(fieldName: String): Int? =
+    when (this) {
+        is ByteTag -> value.toInt()
+        is ShortTag -> value.toInt()
+        is IntTag -> value
+        is LongTag ->
+            value
+                .toIntExactOrNull()
+                ?: throw PoiChunkDecodeException("$fieldName value $value is outside Int range")
+        else -> null
+    }
+
+private fun Long.toIntExactOrNull(): Int? = if (this in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) toInt() else null
+
+private fun Tag?.isNumericTag(): Boolean = this is ByteTag || this is ShortTag || this is IntTag || this is LongTag
