@@ -86,7 +86,13 @@ class ChunkCodecTest {
         assertContentEquals(longArrayOf(1L, 2L, 3L), decoded.heightmaps.getValue("WORLD_SURFACE"))
         assertEquals(1, decoded.blockEntities.size)
         assertEquals(1, decoded.entities.size)
+        assertNotNull(decoded.upgradeData)
+        assertNotNull(decoded.blendingData)
+        assertNotNull(decoded.belowZeroRetrogen)
         assertEquals("keep-me", (decoded.preservedUnknownTopLevelFields.getValue("custom_root") as one.wabbit.nbt.StringTag).value)
+        assertEquals(false, "UpgradeData" in decoded.preservedUnknownTopLevelFields)
+        assertEquals(false, "blending_data" in decoded.preservedUnknownTopLevelFields)
+        assertEquals(false, "below_zero_retrogen" in decoded.preservedUnknownTopLevelFields)
 
         val section = decoded.section(0)
         assertNotNull(section)

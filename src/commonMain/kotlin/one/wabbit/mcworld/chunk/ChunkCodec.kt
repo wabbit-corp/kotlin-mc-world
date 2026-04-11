@@ -108,6 +108,24 @@ object ChunkCodec {
         val entities = entitiesField?.second ?: emptyList()
         val structuresField = decodeCompoundFieldEntry(content, consumedContentKeys, "structures", "Structures")
         val structures = structuresField?.second
+        val blendingData = content.firstTag("blending_data")
+        if (blendingData != null) {
+            consumedContentKeys += "blending_data"
+        }
+        val belowZeroRetrogen = content.firstTag("below_zero_retrogen")
+        if (belowZeroRetrogen != null) {
+            consumedContentKeys += "below_zero_retrogen"
+        }
+        val upgradeData = content.firstTag("UpgradeData")
+        if (upgradeData != null) {
+            consumedContentKeys += "UpgradeData"
+        }
+        val preservedUnknownTopLevelFields =
+            if (level != null) {
+                decodePreservedUnknownFields(root, consumedRootKeys)
+            } else {
+                decodePreservedUnknownFields(root, consumedRootKeys + consumedContentKeys)
+            }
         return ChunkDataEnvelope(
             chunkCoordinate = ChunkCoordinate(x = xPos, z = zPos),
             dataVersion = dataVersion,
@@ -121,10 +139,10 @@ object ChunkCodec {
             blockEntities = blockEntities,
             entities = entities,
             structures = structures,
-            blendingData = content.firstTag("blending_data"),
-            belowZeroRetrogen = content.firstTag("below_zero_retrogen"),
-            upgradeData = content.firstTag("UpgradeData"),
-            preservedUnknownTopLevelFields = decodePreservedUnknownFields(root, consumedRootKeys),
+            blendingData = blendingData,
+            belowZeroRetrogen = belowZeroRetrogen,
+            upgradeData = upgradeData,
+            preservedUnknownTopLevelFields = preservedUnknownTopLevelFields,
             preservedUnknownHeightmapFields = preservedUnknownHeightmapFields,
             nbtLayout = if (level != null) ChunkNbtLayout.LEVEL_WRAPPED else ChunkNbtLayout.ROOT,
             preservedUnknownLevelFields = decodePreservedUnknownFields(level, consumedContentKeys),
