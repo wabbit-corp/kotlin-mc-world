@@ -40,12 +40,12 @@ class WorldDirectory(
     fun discoverDimensions(): List<DimensionId> {
         val discovered = linkedSetOf(DimensionId.OVERWORLD)
 
-        val netherRoot = DimensionId.THE_NETHER.storagePathUnder(root)
+        val netherRoot = DimensionId.THE_NETHER.canonicalStoragePathUnder(root)
         if (Filesystem.stat(netherRoot, followSymlinks = false).isDirectory) {
             discovered += DimensionId.THE_NETHER
         }
 
-        val endRoot = DimensionId.THE_END.storagePathUnder(root)
+        val endRoot = DimensionId.THE_END.canonicalStoragePathUnder(root)
         if (Filesystem.stat(endRoot, followSymlinks = false).isDirectory) {
             discovered += DimensionId.THE_END
         }
@@ -71,7 +71,13 @@ class WorldDirectory(
                     if (relativePath.isEmpty()) {
                         continue
                     }
-                    discovered += DimensionId(namespace, relativePath)
+                    val dimensionId =
+                        try {
+                            DimensionId.canonicalize(namespace, relativePath)
+                        } catch (_: IllegalArgumentException) {
+                            continue
+                        }
+                    discovered += dimensionId
                 }
             }
         }
