@@ -843,15 +843,47 @@ private fun capturePathState(path: Path): PathStateSnapshot {
     return PathStateSnapshot(
         type = metadata.type,
         size = metadata.size,
+        fileIdentity = metadata.fileIdentity?.key,
         modifiedAtEpochMillis = metadata.modifiedAt?.toEpochMilliseconds(),
+        contentFingerprint = computePathContentFingerprint(path, metadata),
     )
 }
 
 private data class PathStateSnapshot(
     val type: EntryType,
     val size: Long?,
+    val fileIdentity: String?,
     val modifiedAtEpochMillis: Long?,
+    val contentFingerprint: ULong?,
 )
+
+private fun computePathContentFingerprint(
+    path: Path,
+    metadata: one.wabbit.filesystem.FileMetadata,
+): ULong? {
+    if (!metadata.isRegularFile) {
+        return null
+    }
+
+    return Filesystem.openReadOnly(path).use { handle ->
+        val buffer = ByteArray(CONFLICT_FINGERPRINT_BUFFER_BYTES)
+        var offset = 0L
+        var hash = FNV1A_64_OFFSET_BASIS
+
+        while (true) {
+            val read = handle.readAt(offset, buffer, 0, buffer.size)
+            if (read == 0) {
+                break
+            }
+            for (index in 0 until read) {
+                hash = (hash xor buffer[index].toUByte().toULong()) * FNV1A_64_PRIME
+            }
+            offset += read.toLong()
+        }
+
+        hash
+    }
+}
 
 private fun reserveJournalSequence(journalBase: Path): Long {
     val sequencePath = pathChildOf(journalBase, JOURNAL_SEQUENCE_FILE_NAME)
@@ -1053,4 +1085,7 @@ private const val JOURNAL_MANIFEST_FILE_NAME = "journal.txt"
 private const val JOURNAL_READY_FILE_NAME = "READY"
 private const val JOURNAL_MANIFEST_HEADER = "MCWORLD-JOURNAL\t1"
 private const val JOURNAL_SEQUENCE_PAD_WIDTH = 20
+private const val CONFLICT_FINGERPRINT_BUFFER_BYTES = 64 * 1024
+private val FNV1A_64_OFFSET_BASIS = 14695981039346656037uL
+private val FNV1A_64_PRIME = 1099511628211uL
 private val JOURNAL_DIRECTORY_SEQUENCE_REGEX = Regex("""tx-(\d+)(?:-.+)?""")

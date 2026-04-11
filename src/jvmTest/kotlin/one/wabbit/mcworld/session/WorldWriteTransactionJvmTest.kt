@@ -1,6 +1,7 @@
 package one.wabbit.mcworld.session
 
 import java.nio.file.Files
+import java.nio.file.attribute.FileTime
 import kotlinx.io.files.Path
 import one.wabbit.filesystem.Filesystem
 import one.wabbit.mcworld.WorldJournalFormatException
@@ -158,6 +159,36 @@ class WorldWriteTransactionJvmTest {
 
         assertTrue(error.message?.contains("level.dat") == true)
         assertEquals("First", session.readLevelDat()?.dataField("LevelName"))
+    }
+
+    @Test
+    fun `stale transaction commit fails on same-size rewrite with restored timestamp`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-conflict-same-size")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+
+        session.writeLevelDat(levelDat("Before"))
+
+        val tx = session.beginWriteTransaction()
+        tx.stageLevelDat(levelDat("After"))
+
+        val levelDatPath = tempDir.resolve("level.dat")
+        val originalBytes = Files.readAllBytes(levelDatPath)
+        val originalModifiedAt = Files.getLastModifiedTime(levelDatPath)
+        val mutatedBytes = originalBytes.copyOf().also { bytes ->
+            val index = bytes.indexOfLast { it != 0.toByte() }.takeIf { it >= 0 } ?: 0
+            bytes[index] = (bytes[index].toInt() xor 0x01).toByte()
+        }
+
+        Files.write(levelDatPath, mutatedBytes)
+        Files.setLastModifiedTime(levelDatPath, FileTime.fromMillis(originalModifiedAt.toMillis()))
+
+        val error =
+            assertFailsWith<WorldWriteConflictException> {
+                tx.commit()
+            }
+
+        assertTrue(error.message?.contains("level.dat") == true)
+        assertTrue(Files.readAllBytes(levelDatPath).contentEquals(mutatedBytes))
     }
 
     @Test
