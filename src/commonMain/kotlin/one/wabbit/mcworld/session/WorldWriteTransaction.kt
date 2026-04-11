@@ -26,6 +26,7 @@ import one.wabbit.mcworld.internal.path.pathRelativeTo
 import one.wabbit.mcworld.internal.path.pathResolveRelative
 import one.wabbit.mcworld.poi.PoiChunkCodec
 import one.wabbit.mcworld.poi.PoiChunkDataEnvelope
+import one.wabbit.mcworld.poi.validatePoiChunkRecordMembership
 import one.wabbit.mcworld.region.RegionBlobStore
 import one.wabbit.mcworld.region.RegionChunkPayload
 import one.wabbit.mcworld.region.RegionCompression
@@ -205,6 +206,7 @@ class WorldWriteTransaction internal constructor(
         timestampSeconds: Long,
     ) {
         compatibility.validateWriteCompression(compression, "POI chunk ${chunk.chunkCoordinate}")
+        validatePoiChunkRecordMembership(chunk)
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
         val local = region.localPositionOf(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
         stageRegionMutation(

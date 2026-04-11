@@ -13,6 +13,16 @@ data class PoiChunkDataEnvelope(
     fun section(y: Int): PoiSectionData? = sections.firstOrNull { it.y == y }
 }
 
+internal fun validatePoiChunkRecordMembership(chunk: PoiChunkDataEnvelope) {
+    for (section in chunk.sections) {
+        for (record in section.records) {
+            require((record.position.x shr 4) == chunk.chunkCoordinate.x && (record.position.z shr 4) == chunk.chunkCoordinate.z) {
+                "POI record at ${record.position} does not belong to chunk ${chunk.chunkCoordinate}"
+            }
+        }
+    }
+}
+
 data class PoiSectionData(
     val y: Int,
     val isValid: Boolean,

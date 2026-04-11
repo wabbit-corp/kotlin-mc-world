@@ -24,13 +24,7 @@ class PoiStore internal constructor(
         val stored = regionStore(region).readChunk(local) ?: return null
         compatibility.validateReadCompression(stored.payload.compression, "POI chunk $chunk")
         val decoded = PoiChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), chunk, compatibility)
-        for (section in decoded.sections) {
-            for (record in section.records) {
-                require((record.position.x shr 4) == chunk.x && (record.position.z shr 4) == chunk.z) {
-                    "POI record at ${record.position} does not belong to chunk $chunk"
-                }
-            }
-        }
+        validatePoiChunkRecordMembership(decoded)
         return decoded
     }
 
@@ -40,6 +34,7 @@ class PoiStore internal constructor(
         timestampSeconds: Long = currentChunkTimestamp(chunk.chunkCoordinate),
     ) {
         compatibility.validateWriteCompression(compression, "POI chunk ${chunk.chunkCoordinate}")
+        validatePoiChunkRecordMembership(chunk)
         val region = RegionCoordinate.fromChunk(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
         val local = region.localPositionOf(chunk.chunkCoordinate.x, chunk.chunkCoordinate.z)
         regionStore(region).writeChunk(

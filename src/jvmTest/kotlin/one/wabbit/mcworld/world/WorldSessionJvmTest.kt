@@ -21,6 +21,7 @@ import one.wabbit.nbt.listTagOf
 import one.wabbit.nbt.stringTagOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -145,6 +146,43 @@ class WorldSessionJvmTest {
         assertEquals(BlockPosition(49, 70, -12), readPoi.sections.single().records.single().position)
         assertEquals("keep", (readPoi.preservedUnknownTopLevelFields["poi_chunk_extra"] as? StringTag)?.value)
         assertEquals(listOf(RegionCoordinate(0, -1)), overworld.poi().listRegions())
+    }
+
+    @Test
+    fun `poi write paths reject records that do not belong to the target chunk`() {
+        val tempDir = Files.createTempDirectory("mcworld-poi-invalid")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = session.dimension(DimensionId.OVERWORLD)
+        val invalidPoiChunk =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(3, -1),
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 4,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(80, 70, -12),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = emptyMap(),
+                                    ),
+                                ),
+                            preservedUnknownFields = emptyMap(),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+
+        assertFailsWith<IllegalArgumentException> {
+            overworld.poi().writeChunk(invalidPoiChunk, timestampSeconds = 222L)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            overworld.writePoiChunk(invalidPoiChunk, timestampSeconds = 222L)
+        }
     }
 }
 

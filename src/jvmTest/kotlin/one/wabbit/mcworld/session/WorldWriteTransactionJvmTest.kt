@@ -161,6 +161,41 @@ class WorldWriteTransactionJvmTest {
     }
 
     @Test
+    fun `staging poi chunk writes rejects records outside the target chunk`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-poi-invalid")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val tx = session.beginWriteTransaction()
+        val dim = tx.dimension(DimensionId.OVERWORLD)
+        val invalidPoiChunk =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(8, -5),
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 4,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(0, 70, 0),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = emptyMap(),
+                                    ),
+                                ),
+                            preservedUnknownFields = emptyMap(),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+
+        assertFailsWith<IllegalArgumentException> {
+            dim.stagePoiChunk(invalidPoiChunk)
+        }
+    }
+
+    @Test
     fun `journaled transaction commits and leaves no pending journal`() {
         val tempDir = Files.createTempDirectory("mcworld-tx-journaled")
         val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
