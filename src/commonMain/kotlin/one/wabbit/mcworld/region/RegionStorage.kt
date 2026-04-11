@@ -28,7 +28,7 @@ enum class RegionCompression(
     GZIP(1, CompressionFormat.GZIP),
     ZLIB(2, CompressionFormat.ZLIB),
     NONE(3, null),
-    LZ4(4, CompressionFormat.LZ4),
+    LZ4(4, CompressionFormat.WLZ4),
     ;
 
     fun compress(bytes: ByteArray): ByteArray =

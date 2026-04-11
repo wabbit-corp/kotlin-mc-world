@@ -11,6 +11,18 @@ class ChunkDecodeException(
     cause: Throwable? = null,
 ) : McWorldFormatException(message, cause)
 
+enum class ChunkNbtLayout {
+    ROOT,
+    LEVEL_WRAPPED,
+}
+
+data class ChunkFieldLayout(
+    val sectionsKey: String = "sections",
+    val blockEntitiesKey: String = "block_entities",
+    val entitiesKey: String = "entities",
+    val structuresKey: String = "structures",
+)
+
 data class ChunkDataEnvelope(
     val chunkCoordinate: ChunkCoordinate,
     val dataVersion: Int?,
@@ -29,6 +41,9 @@ data class ChunkDataEnvelope(
     val upgradeData: Tag?,
     val preservedUnknownTopLevelFields: Map<String, Tag>,
     val preservedUnknownHeightmapFields: Map<String, Tag> = emptyMap(),
+    val nbtLayout: ChunkNbtLayout = ChunkNbtLayout.ROOT,
+    val preservedUnknownLevelFields: Map<String, Tag> = emptyMap(),
+    val fieldLayout: ChunkFieldLayout = ChunkFieldLayout(),
 ) {
     fun section(y: Int): ChunkSection? = sections.firstOrNull { it.y == y }
 
@@ -52,7 +67,10 @@ data class ChunkDataEnvelope(
             belowZeroRetrogen == other.belowZeroRetrogen &&
             upgradeData == other.upgradeData &&
             preservedUnknownTopLevelFields == other.preservedUnknownTopLevelFields &&
-            preservedUnknownHeightmapFields == other.preservedUnknownHeightmapFields
+            preservedUnknownHeightmapFields == other.preservedUnknownHeightmapFields &&
+            nbtLayout == other.nbtLayout &&
+            preservedUnknownLevelFields == other.preservedUnknownLevelFields &&
+            fieldLayout == other.fieldLayout
     }
 
     override fun hashCode(): Int {
@@ -73,6 +91,9 @@ data class ChunkDataEnvelope(
         result = 31 * result + upgradeData.hashCode()
         result = 31 * result + preservedUnknownTopLevelFields.hashCode()
         result = 31 * result + preservedUnknownHeightmapFields.hashCode()
+        result = 31 * result + nbtLayout.hashCode()
+        result = 31 * result + preservedUnknownLevelFields.hashCode()
+        result = 31 * result + fieldLayout.hashCode()
         return result
     }
 
@@ -95,6 +116,9 @@ data class ChunkDataEnvelope(
             upgradeData = upgradeData,
             preservedUnknownTopLevelFields = preservedUnknownTopLevelFields.toMap(),
             preservedUnknownHeightmapFields = preservedUnknownHeightmapFields.toMap(),
+            nbtLayout = nbtLayout,
+            preservedUnknownLevelFields = preservedUnknownLevelFields.toMap(),
+            fieldLayout = fieldLayout,
         )
 }
 
@@ -323,6 +347,9 @@ class MutableChunkDataEnvelope(
     var upgradeData: Tag?,
     val preservedUnknownTopLevelFields: Map<String, Tag>,
     val preservedUnknownHeightmapFields: Map<String, Tag> = emptyMap(),
+    var nbtLayout: ChunkNbtLayout = ChunkNbtLayout.ROOT,
+    val preservedUnknownLevelFields: Map<String, Tag> = emptyMap(),
+    var fieldLayout: ChunkFieldLayout = ChunkFieldLayout(),
 ) {
     fun section(y: Int): MutableChunkSection? = sections.firstOrNull { it.y == y }
 
@@ -353,6 +380,9 @@ class MutableChunkDataEnvelope(
             upgradeData = upgradeData,
             preservedUnknownTopLevelFields = preservedUnknownTopLevelFields,
             preservedUnknownHeightmapFields = preservedUnknownHeightmapFields,
+            nbtLayout = nbtLayout,
+            preservedUnknownLevelFields = preservedUnknownLevelFields,
+            fieldLayout = fieldLayout,
         )
 }
 

@@ -2,6 +2,7 @@ package one.wabbit.mcworld.chunk
 
 import one.wabbit.nbt.CompoundTag
 import one.wabbit.nbt.ListTag
+import one.wabbit.nbt.NBTSerialization
 import one.wabbit.nbt.Tag
 import one.wabbit.nbt.byteArrayTagOf
 import one.wabbit.nbt.byteTagOf
@@ -152,8 +153,56 @@ class ChunkCodecTest {
         assertEquals(1, decoded.blockEntities.size)
         assertEquals(1, decoded.entities.size)
         assertEquals(setOf("WORLD_SURFACE"), decoded.heightmaps.keys)
+        assertEquals(ChunkNbtLayout.LEVEL_WRAPPED, decoded.nbtLayout)
+        assertEquals("Sections", decoded.fieldLayout.sectionsKey)
+        assertEquals("TileEntities", decoded.fieldLayout.blockEntitiesKey)
+        assertEquals("Entities", decoded.fieldLayout.entitiesKey)
+        assertEquals("Structures", decoded.fieldLayout.structuresKey)
         assertEquals("keep-root", (decoded.preservedUnknownTopLevelFields["legacy_root"] as? one.wabbit.nbt.StringTag)?.value)
-        assertEquals("keep-level", (decoded.preservedUnknownTopLevelFields["legacy_level"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals("keep-level", (decoded.preservedUnknownLevelFields["legacy_level"] as? one.wabbit.nbt.StringTag)?.value)
+    }
+
+    @Test
+    fun `legacy level wrapped chunks preserve wrapper shape and unknown field separation on round trip`() {
+        val chunk =
+            compoundTagOf(
+                "DataVersion" to intTagOf(2865),
+                "shared" to stringTagOf("root-value"),
+                "Level" to
+                    compoundTagOf(
+                        "xPos" to intTagOf(7),
+                        "zPos" to intTagOf(-2),
+                        "Sections" to
+                            listTagOf(
+                                compoundTagOf(
+                                    "Y" to byteTagOf(0),
+                                    "block_states" to
+                                        compoundTagOf(
+                                            "palette" to listTagOf(compoundTagOf("Name" to stringTagOf("minecraft:stone"))),
+                                        ),
+                                ),
+                            ),
+                        "TileEntities" to listTagOf(compoundTagOf("id" to stringTagOf("minecraft:chest"))),
+                        "Entities" to listTagOf(compoundTagOf("id" to stringTagOf("minecraft:cow"))),
+                        "Structures" to compoundTagOf("Starts" to compoundTagOf()),
+                        "shared" to stringTagOf("level-value"),
+                    ),
+            )
+
+        val decoded = ChunkCodec.decodeNamedChunkNbt(chunk.toByteArray("chunk"))
+        val encodedRoot = NBTSerialization.fromByteArray(ChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+        val encodedLevel = encodedRoot["Level"] as? CompoundTag
+        assertNotNull(encodedLevel)
+
+        assertEquals("root-value", (decoded.preservedUnknownTopLevelFields["shared"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals("level-value", (decoded.preservedUnknownLevelFields["shared"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals(null, encodedRoot["xPos"])
+        assertEquals(7, (encodedLevel["xPos"] as? one.wabbit.nbt.IntTag)?.value)
+        assertTrue("Sections" in encodedLevel.value)
+        assertTrue("TileEntities" in encodedLevel.value)
+        assertTrue("Structures" in encodedLevel.value)
+        assertEquals("root-value", (encodedRoot["shared"] as? one.wabbit.nbt.StringTag)?.value)
+        assertEquals("level-value", (encodedLevel["shared"] as? one.wabbit.nbt.StringTag)?.value)
     }
 
     @Test
