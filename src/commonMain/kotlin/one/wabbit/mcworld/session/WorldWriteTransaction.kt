@@ -784,11 +784,26 @@ internal inline fun <T> withWorldWriteLock(
     worldRoot: Path,
     block: () -> T,
 ): T {
+    return withWorldLock(worldRoot, LockKind.EXCLUSIVE, block)
+}
+
+internal inline fun <T> withWorldReadLock(
+    worldRoot: Path,
+    block: () -> T,
+): T {
+    return withWorldLock(worldRoot, LockKind.SHARED, block)
+}
+
+private inline fun <T> withWorldLock(
+    worldRoot: Path,
+    kind: LockKind,
+    block: () -> T,
+): T {
     val lockPath = pathChildOf(worldRoot, WORLD_LOCK_FILE_NAME)
     pathParentOf(lockPath)?.let(Filesystem::createDirectories)
     val created = !Filesystem.exists(lockPath)
     return Filesystem.openReadWrite(lockPath, create = true).use { handle ->
-        handle.lock(kind = LockKind.EXCLUSIVE).use<FileRangeLock, T> {
+        handle.lock(kind = kind).use<FileRangeLock, T> {
             if (created) {
                 handle.sync(SyncMode.FULL)
                 syncParentDirectoryIfSupportedStatic(lockPath)

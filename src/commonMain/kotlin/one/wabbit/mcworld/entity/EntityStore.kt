@@ -7,6 +7,7 @@ import one.wabbit.mcworld.region.RegionBlobStore
 import one.wabbit.mcworld.region.RegionChunkPayload
 import one.wabbit.mcworld.region.RegionCompression
 import one.wabbit.mcworld.region.RegionCoordinate
+import one.wabbit.mcworld.session.withWorldReadLock
 import one.wabbit.mcworld.world.DimensionDirectory
 import one.wabbit.mcworld.world.RegionDataKind
 
@@ -19,15 +20,17 @@ class EntityChunkStore internal constructor(
     fun regionStore(region: RegionCoordinate): RegionBlobStore = dimension.entityStore(region)
 
     fun readChunk(chunk: ChunkCoordinate): EntityChunkDataEnvelope? {
-        val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
-        val local = region.localPositionOf(chunk.x, chunk.z)
-        val stored = regionStore(region).readChunk(local) ?: return null
-        compatibility.validateReadCompression(stored.payload.compression, "Entity chunk $chunk")
-        val decoded = EntityChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
-        if (decoded.chunkCoordinate != chunk) {
-            throw EntityChunkDecodeException("Entity chunk at $chunk decoded as ${decoded.chunkCoordinate}")
+        return withWorldReadLock(dimension.worldRoot) {
+            val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
+            val local = region.localPositionOf(chunk.x, chunk.z)
+            val stored = regionStore(region).readChunk(local) ?: return@withWorldReadLock null
+            compatibility.validateReadCompression(stored.payload.compression, "Entity chunk $chunk")
+            val decoded = EntityChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), compatibility)
+            if (decoded.chunkCoordinate != chunk) {
+                throw EntityChunkDecodeException("Entity chunk at $chunk decoded as ${decoded.chunkCoordinate}")
+            }
+            decoded
         }
-        return decoded
     }
 
     fun writeChunk(

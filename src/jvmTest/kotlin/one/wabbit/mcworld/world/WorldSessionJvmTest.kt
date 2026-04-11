@@ -1,7 +1,14 @@
 package one.wabbit.mcworld.world
 
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.io.files.Path
+import one.wabbit.filesystem.Filesystem
+import one.wabbit.filesystem.FilesystemErrorCode
+import one.wabbit.filesystem.FilesystemException
+import one.wabbit.filesystem.LockKind
+import one.wabbit.filesystem.use
 import one.wabbit.mcworld.chunk.ChunkCodec
 import one.wabbit.mcworld.chunk.ChunkCoordinate
 import one.wabbit.mcworld.entity.EntityChunkDataEnvelope
@@ -23,8 +30,10 @@ import one.wabbit.nbt.compoundTagOf
 import one.wabbit.nbt.intTagOf
 import one.wabbit.nbt.listTagOf
 import one.wabbit.nbt.stringTagOf
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -274,7 +283,98 @@ class WorldSessionJvmTest {
             overworld.readPoiChunk(targetChunk)
         }
     }
+
+    @Test
+    fun `public chunk entity and poi reads attempt to take the world lock`() {
+        val tempDir = Files.createTempDirectory("mcworld-read-lock")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = session.dimension(DimensionId.OVERWORLD)
+        val chunk = sampleChunk(3, -1)
+        val entityChunk =
+            EntityChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(3, -1),
+                dataVersion = 4189,
+                entities = listOf(compoundTagOf("id" to stringTagOf("minecraft:villager"))),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+        val poiChunk =
+            PoiChunkDataEnvelope(
+                chunkCoordinate = ChunkCoordinate(3, -1),
+                dataVersion = 4189,
+                sections =
+                    listOf(
+                        PoiSectionData(
+                            y = 4,
+                            isValid = true,
+                            records =
+                                listOf(
+                                    PoiRecordData(
+                                        position = BlockPosition(49, 70, -12),
+                                        typeId = "minecraft:home",
+                                        freeTickets = 1,
+                                        preservedUnknownFields = emptyMap(),
+                                    ),
+                                ),
+                            preservedUnknownFields = emptyMap(),
+                        ),
+                    ),
+                preservedUnknownTopLevelFields = emptyMap(),
+            )
+
+        overworld.writeChunk(chunk, timestampSeconds = 111L)
+        overworld.writeEntityChunk(entityChunk, timestampSeconds = 112L)
+        overworld.writePoiChunk(poiChunk, timestampSeconds = 113L)
+
+        val lockPath = Path(tempDir.resolve(".mcworld.lock").toString())
+        Filesystem.openReadWrite(lockPath, create = true).use { handle ->
+            handle.lock(kind = LockKind.EXCLUSIVE).use {
+                assertOverlappingReadLock {
+                    overworld.readChunk(ChunkCoordinate(3, -1))
+                }
+                assertOverlappingReadLock {
+                    overworld.entities().readChunk(ChunkCoordinate(3, -1))
+                }
+                assertOverlappingReadLock {
+                    overworld.poi().readChunk(ChunkCoordinate(3, -1))
+                }
+            }
+        }
+    }
 }
 
 private fun CompoundTag.dataField(name: String): String? =
     (getMap("Data")?.get(name) as? StringTag)?.value
+
+private fun sampleChunk(
+    x: Int,
+    z: Int,
+) = ChunkCodec.decodeNamedChunkNbt(
+    compoundTagOf(
+        "DataVersion" to intTagOf(4189),
+        "Status" to stringTagOf("minecraft:full"),
+        "xPos" to intTagOf(x),
+        "zPos" to intTagOf(z),
+        "sections" to listTagOf(compoundTagOf("Y" to intTagOf(0))),
+    ).toByteArray("chunk"),
+)
+
+private fun assertOverlappingReadLock(action: () -> Any?) {
+    val failure = AtomicReference<Throwable?>(null)
+    val finished = AtomicBoolean(false)
+    val worker =
+        thread(start = true) {
+            try {
+                action()
+            } catch (t: Throwable) {
+                failure.set(t)
+            } finally {
+                finished.set(true)
+            }
+        }
+    worker.join()
+    assertTrue(finished.get())
+    val error = failure.get()
+    assertTrue(error is FilesystemException)
+    assertEquals(FilesystemErrorCode.WOULD_BLOCK, error.code)
+    assertFalse(error.message.isNullOrBlank())
+}

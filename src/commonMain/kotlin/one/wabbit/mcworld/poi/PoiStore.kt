@@ -7,6 +7,7 @@ import one.wabbit.mcworld.region.RegionBlobStore
 import one.wabbit.mcworld.region.RegionChunkPayload
 import one.wabbit.mcworld.region.RegionCompression
 import one.wabbit.mcworld.region.RegionCoordinate
+import one.wabbit.mcworld.session.withWorldReadLock
 import one.wabbit.mcworld.world.DimensionDirectory
 import one.wabbit.mcworld.world.RegionDataKind
 
@@ -19,13 +20,15 @@ class PoiStore internal constructor(
     fun regionStore(region: RegionCoordinate): RegionBlobStore = dimension.poiStore(region)
 
     fun readChunk(chunk: ChunkCoordinate): PoiChunkDataEnvelope? {
-        val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
-        val local = region.localPositionOf(chunk.x, chunk.z)
-        val stored = regionStore(region).readChunk(local) ?: return null
-        compatibility.validateReadCompression(stored.payload.compression, "POI chunk $chunk")
-        val decoded = PoiChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), chunk, compatibility)
-        validatePoiChunkRecordMembership(decoded, ::PoiChunkDecodeException)
-        return decoded
+        return withWorldReadLock(dimension.worldRoot) {
+            val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
+            val local = region.localPositionOf(chunk.x, chunk.z)
+            val stored = regionStore(region).readChunk(local) ?: return@withWorldReadLock null
+            compatibility.validateReadCompression(stored.payload.compression, "POI chunk $chunk")
+            val decoded = PoiChunkCodec.decodeNamedChunkNbt(stored.payload.decompressedBytes(), chunk, compatibility)
+            validatePoiChunkRecordMembership(decoded, ::PoiChunkDecodeException)
+            decoded
+        }
     }
 
     fun writeChunk(

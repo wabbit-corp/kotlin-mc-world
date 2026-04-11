@@ -33,7 +33,10 @@ class WorldSession(
 
     fun discoverDimensions(): List<DimensionId> = world.discoverDimensions()
 
-    fun readLevelDat(): CompoundTag? = world.readLevelDat()
+    fun readLevelDat(): CompoundTag? =
+        withWorldReadLock(world.root) {
+            world.readLevelDat()
+        }
 
     fun writeLevelDat(
         tag: CompoundTag,
@@ -44,9 +47,15 @@ class WorldSession(
         }
     }
 
-    fun listPlayerIds(): List<String> = world.listPlayerIds()
+    fun listPlayerIds(): List<String> =
+        withWorldReadLock(world.root) {
+            world.listPlayerIds()
+        }
 
-    fun readPlayerData(playerId: String): CompoundTag? = world.readPlayerData(playerId)
+    fun readPlayerData(playerId: String): CompoundTag? =
+        withWorldReadLock(world.root) {
+            world.readPlayerData(playerId)
+        }
 
     fun writePlayerData(
         playerId: String,
@@ -80,13 +89,17 @@ class DimensionSession(
     fun readChunk(chunk: ChunkCoordinate): ChunkDataEnvelope? {
         val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
         val local = region.localPositionOf(chunk.x, chunk.z)
-        return chunkStore(region).readDecodedChunk(local, compatibility)
+        return withWorldReadLock(dimension.worldRoot) {
+            chunkStore(region).readDecodedChunk(local, compatibility)
+        }
     }
 
     fun readMutableChunk(chunk: ChunkCoordinate): MutableChunkDataEnvelope? {
         val region = RegionCoordinate.fromChunk(chunk.x, chunk.z)
         val local = region.localPositionOf(chunk.x, chunk.z)
-        return chunkStore(region).readMutableChunk(local, compatibility)
+        return withWorldReadLock(dimension.worldRoot) {
+            chunkStore(region).readMutableChunk(local, compatibility)
+        }
     }
 
     fun writeChunk(
