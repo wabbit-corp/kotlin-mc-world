@@ -89,6 +89,9 @@ class WorldWriteTransaction internal constructor(
     ) {
         ensureMutable()
         recordExpectedTargetState(world.levelDatPath)
+        if (createOldBackup) {
+            recordExpectedTargetState(world.levelDatOldPath)
+        }
         val bytes = tag.toCompressedByteArray(name = "", compression = NbtCompression.GZIP)
         stagedLevelDat = StagedLevelDat(bytes, createOldBackup)
         stagedFileWrites[world.levelDatPath] = bytes
@@ -279,6 +282,7 @@ class WorldWriteTransaction internal constructor(
                 externalDirectory = dimension.storageDirectory(kind),
             )
         recordExpectedTargetState(target.regionPath)
+        recordExpectedTargetState(RegionBlobStore(region, target.regionPath, target.externalDirectory).externalChunkPath(local))
         val byChunk = stagedRegionMutations.getOrPut(target) { linkedMapOf() }
         byChunk[local] = mutation
     }

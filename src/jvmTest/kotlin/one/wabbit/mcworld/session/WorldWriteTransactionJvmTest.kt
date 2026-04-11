@@ -161,6 +161,57 @@ class WorldWriteTransactionJvmTest {
     }
 
     @Test
+    fun `stale transaction commit fails when level dat backup target changed since staging`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-level-backup-conflict")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+
+        session.writeLevelDat(levelDat("Before"))
+
+        val tx = session.beginWriteTransaction()
+        tx.stageLevelDat(levelDat("After"), createOldBackup = true)
+
+        Files.write(
+            tempDir.resolve("level.dat_old"),
+            levelDat("Injected Backup").toCompressedByteArray(name = "", compression = Compression.GZIP),
+        )
+
+        val error =
+            assertFailsWith<WorldWriteConflictException> {
+                tx.commit()
+            }
+
+        assertTrue(error.message?.contains("level.dat_old") == true)
+        assertEquals("Before", session.readLevelDat()?.dataField("LevelName"))
+    }
+
+    @Test
+    fun `stale transaction commit fails when external chunk payload changed since staging`() {
+        val tempDir = Files.createTempDirectory("mcworld-tx-external-conflict")
+        val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
+        val overworld = DimensionId.OVERWORLD
+
+        session.beginWriteTransaction().apply {
+            dimension(overworld).stageChunk(sampleOversizedChunk(8, -5), compression = one.wabbit.mcworld.region.RegionCompression.NONE)
+        }.commit()
+
+        val tx = session.beginWriteTransaction()
+        tx.dimension(overworld).stageChunk(sampleChunk(8, -5), compression = one.wabbit.mcworld.region.RegionCompression.NONE)
+
+        Files.write(
+            tempDir.resolve("region").resolve("c.8.-5.mcc"),
+            "mutated-external-payload".encodeToByteArray(),
+        )
+
+        val error =
+            assertFailsWith<WorldWriteConflictException> {
+                tx.commit()
+            }
+
+        assertTrue(error.message?.contains("c.8.-5.mcc") == true)
+        assertTrue(Files.exists(tempDir.resolve("region").resolve("c.8.-5.mcc")))
+    }
+
+    @Test
     fun `staging poi chunk writes rejects records outside the target chunk`() {
         val tempDir = Files.createTempDirectory("mcworld-tx-poi-invalid")
         val session = WorldSession(WorldDirectory(Path(tempDir.toString())))
