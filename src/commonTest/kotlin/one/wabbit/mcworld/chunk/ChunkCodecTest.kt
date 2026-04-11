@@ -376,6 +376,21 @@ class ChunkCodecTest {
     }
 
     @Test
+    fun `opaque round trip preserves wrong typed lowercase sections when no typed sections decode`() {
+        val chunk =
+            compoundTagOf(
+                "xPos" to intTagOf(7),
+                "zPos" to intTagOf(-2),
+                "sections" to stringTagOf("wrong-type-sections"),
+            )
+
+        val decoded = ChunkCodec.decodeNamedChunkNbt(chunk.toByteArray("chunk"))
+        val reencoded = NBTSerialization.fromByteArray(ChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+
+        assertEquals("wrong-type-sections", (reencoded["sections"] as? one.wabbit.nbt.StringTag)?.value)
+    }
+
+    @Test
     fun `encode preserves wrong typed blockstate properties when untouched`() {
         val chunk =
             compoundTagOf(

@@ -79,14 +79,12 @@ object EntityChunkCodec {
         compatibility.validateDataVersion(chunk.dataVersion, "Entity chunk")
         val values = LinkedHashMap<String, Tag>()
         values.putAll(chunk.preservedUnknownTopLevelFields)
-        chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) } ?: values.remove("DataVersion")
+        chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) }
         values["Position"] = encodeChunkCoordinate(chunk.chunkCoordinate, chunk.rawPositionTag)
         if (shouldReuseEntitiesTag(chunk.entities, chunk.rawEntitiesTag)) {
             values["Entities"] = chunk.rawEntitiesTag ?: compoundListTag(chunk.entities)
         } else if (chunk.entities.isNotEmpty() || chunk.rawEntitiesTag != null) {
             values["Entities"] = compoundListTag(chunk.entities)
-        } else {
-            values.remove("Entities")
         }
         return compoundTagOf(values.toList())
     }

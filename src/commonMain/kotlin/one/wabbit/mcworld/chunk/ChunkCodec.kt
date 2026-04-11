@@ -233,7 +233,9 @@ object ChunkCodec {
             values.remove("isLightOn")
         }
 
-        values[chunk.fieldLayout.sectionsKey] = listTagOf(chunk.sections.sortedBy { it.y }.map(::encodeSection))
+        if (chunk.sections.isNotEmpty() || chunk.fieldLayout.sectionsKey !in preservedUnknownFields) {
+            values[chunk.fieldLayout.sectionsKey] = listTagOf(chunk.sections.sortedBy { it.y }.map(::encodeSection))
+        }
 
         if (chunk.blockEntities.isNotEmpty()) {
             values[chunk.fieldLayout.blockEntitiesKey] = listTagOf(chunk.blockEntities)

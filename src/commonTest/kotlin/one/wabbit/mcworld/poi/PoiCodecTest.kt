@@ -203,6 +203,59 @@ class PoiCodecTest {
     }
 
     @Test
+    fun `poi chunk opaque round trip preserves wrong typed top level fields`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to stringTagOf("future-version"),
+                "Sections" to stringTagOf("wrong-type-sections"),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(0, 0))
+        val encodedRoot = NBTSerialization.fromByteArray(PoiChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+
+        assertEquals("future-version", (encodedRoot["DataVersion"] as? StringTag)?.value)
+        assertEquals("wrong-type-sections", (encodedRoot["Sections"] as? StringTag)?.value)
+    }
+
+    @Test
+    fun `poi chunk opaque round trip preserves wrong typed valid records and free tickets`() {
+        val root =
+            compoundTagOf(
+                "Sections" to
+                    compoundTagOf(
+                        "0" to
+                            compoundTagOf(
+                                "Valid" to stringTagOf("yes"),
+                                "Records" to
+                                    listTagOf(
+                                        compoundTagOf(
+                                            "pos" to intArrayTagOf(intArrayOf(16, 63, 31)),
+                                            "type" to stringTagOf("minecraft:home"),
+                                            "free_tickets" to stringTagOf("many"),
+                                        ),
+                                    ),
+                            ),
+                        "1" to
+                            compoundTagOf(
+                                "Valid" to byteTagOf(1),
+                                "Records" to stringTagOf("wrong-type-records"),
+                            ),
+                    ),
+            )
+
+        val decoded = PoiChunkCodec.decode(root, ChunkCoordinate(1, 1))
+        val encodedRoot = NBTSerialization.fromByteArray(PoiChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+        val sections = encodedRoot["Sections"] as CompoundTag
+        val firstSection = sections["0"] as CompoundTag
+        val firstRecord = ((firstSection["Records"] as ListTag<*>).value.single()) as CompoundTag
+        val secondSection = sections["1"] as CompoundTag
+
+        assertEquals("yes", (firstSection["Valid"] as? StringTag)?.value)
+        assertEquals("many", (firstRecord["free_tickets"] as? StringTag)?.value)
+        assertEquals("wrong-type-records", (secondSection["Records"] as? StringTag)?.value)
+    }
+
+    @Test
     fun `poi chunk decode throws a coherent format exception for malformed input`() {
         assertFailsWith<PoiChunkDecodeException> {
             PoiChunkCodec.decodeNamedChunkNbt(stringTagOf("nope").toByteArray("poi"), ChunkCoordinate(0, 0))

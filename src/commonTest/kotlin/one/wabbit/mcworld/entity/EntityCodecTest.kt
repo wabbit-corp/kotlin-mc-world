@@ -88,6 +88,22 @@ class EntityCodecTest {
     }
 
     @Test
+    fun `entity chunk opaque round trip preserves wrong typed data version and entities`() {
+        val root =
+            compoundTagOf(
+                "DataVersion" to stringTagOf("future-version"),
+                "Position" to intArrayTagOf(intArrayOf(5, -1)),
+                "Entities" to intTagOf(17),
+            )
+
+        val decoded = EntityChunkCodec.decode(root)
+        val encodedRoot = NBTSerialization.fromByteArray(EntityChunkCodec.encodeNamedChunkNbt(decoded)) as CompoundTag
+
+        assertEquals("future-version", (encodedRoot["DataVersion"] as? StringTag)?.value)
+        assertEquals(17, (encodedRoot["Entities"] as? IntTag)?.value)
+    }
+
+    @Test
     fun `entity chunk decode throws a coherent format exception for malformed input`() {
         assertFailsWith<EntityChunkDecodeException> {
             EntityChunkCodec.decodeNamedChunkNbt(stringTagOf("nope").toByteArray("entities"))

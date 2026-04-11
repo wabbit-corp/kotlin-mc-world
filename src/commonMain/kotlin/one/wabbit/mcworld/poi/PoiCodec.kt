@@ -101,13 +101,15 @@ object PoiChunkCodec {
         compatibility.validateDataVersion(chunk.dataVersion, "POI chunk")
         val values = LinkedHashMap<String, Tag>()
         values.putAll(chunk.preservedUnknownTopLevelFields)
-        chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) } ?: values.remove("DataVersion")
+        chunk.dataVersion?.let { values["DataVersion"] = intTagOf(it) }
         val sectionValues = LinkedHashMap<String, Tag>()
         sectionValues.putAll(chunk.preservedUnknownSectionEntries)
         for (section in chunk.sections.sortedBy { it.y }) {
             sectionValues[section.y.toString()] = encodeSection(section)
         }
-        values["Sections"] = compoundTagOf(sectionValues.toList())
+        if (sectionValues.isNotEmpty() || "Sections" !in chunk.preservedUnknownTopLevelFields) {
+            values["Sections"] = compoundTagOf(sectionValues.toList())
+        }
         return compoundTagOf(values.toList())
     }
 
@@ -136,15 +138,11 @@ object PoiChunkCodec {
             values["Valid"] = section.rawValidTag ?: byteTagOf(if (section.isValid) 1 else 0)
         } else if (section.isValid || section.rawValidTag != null) {
             values["Valid"] = byteTagOf(if (section.isValid) 1 else 0)
-        } else {
-            values.remove("Valid")
         }
         if (shouldReuseRecordsTag(section.records, section.rawRecordsTag)) {
             values["Records"] = section.rawRecordsTag ?: compoundListTag(section.records.map(::encodeRecord))
         } else if (section.records.isNotEmpty() || section.rawRecordsTag != null) {
             values["Records"] = compoundListTag(section.records.map(::encodeRecord))
-        } else {
-            values.remove("Records")
         }
         return compoundTagOf(values.toList())
     }
@@ -158,8 +156,6 @@ object PoiChunkCodec {
             values["free_tickets"] = record.rawFreeTicketsTag ?: intTagOf(record.freeTickets)
         } else if (record.freeTickets != 0 || record.rawFreeTicketsTag != null) {
             values["free_tickets"] = intTagOf(record.freeTickets)
-        } else {
-            values.remove("free_tickets")
         }
         return compoundTagOf(values.toList())
     }
