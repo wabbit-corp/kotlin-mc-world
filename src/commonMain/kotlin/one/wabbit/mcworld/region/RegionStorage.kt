@@ -7,7 +7,7 @@ import one.wabbit.filesystem.FileHandle
 import one.wabbit.filesystem.Filesystem
 import one.wabbit.filesystem.ReadableFileHandle
 import one.wabbit.filesystem.SyncMode
-import one.wabbit.filesystem.readFullyAt
+import one.wabbit.filesystem.readExactlyAt
 import one.wabbit.filesystem.use
 import one.wabbit.filesystem.writeFullyAt
 import one.wabbit.mcworld.McWorldFormatException
@@ -267,7 +267,7 @@ class RegionBlobStore(
             val sectorCount = resolveActualSectorCount(handle, entry.location, fileSize)
             validateLocationFitsInFile(entry.location, sectorCount, fileSize)
             val chunkBytes = ByteArray(sectorCount * RegionConstants.SECTOR_BYTES)
-            val read = handle.readFullyAt(entry.location.byteOffset, chunkBytes)
+            val read = handle.readExactlyAt(entry.location.byteOffset, chunkBytes)
             if (read < RegionConstants.CHUNK_HEADER_BYTES) {
                 throw RegionFormatException("Chunk ${local.index} in $path is truncated")
             }
@@ -541,7 +541,7 @@ class RegionBlobStore(
             throw RegionFormatException("Chunk at sector ${location.sectorOffset} in $path is truncated before its length field")
         }
         val prefix = ByteArray(4)
-        val read = handle.readFullyAt(location.byteOffset, prefix)
+        val read = handle.readExactlyAt(location.byteOffset, prefix)
         if (read < 4) {
             throw RegionFormatException("Chunk at sector ${location.sectorOffset} in $path is truncated before its length field")
         }
@@ -592,7 +592,7 @@ class RegionBlobStore(
         location: RegionLocation,
     ): Boolean {
         val marker = ByteArray(5)
-        val read = handle.readFullyAt(location.byteOffset, marker, 0, 5)
+        val read = handle.readExactlyAt(location.byteOffset, marker, 0, 5)
         if (read < 5) {
             throw RegionFormatException("Chunk at sector ${location.sectorOffset} in $path is truncated")
         }
@@ -608,7 +608,7 @@ class RegionBlobStore(
             throw RegionFormatException("Region file $path is truncated: expected ${RegionConstants.HEADER_BYTES} header bytes, got $size")
         }
         val bytes = ByteArray(RegionConstants.HEADER_BYTES)
-        val read = handle.readFullyAt(0L, bytes)
+        val read = handle.readExactlyAt(0L, bytes)
         if (read < bytes.size) {
             throw RegionFormatException("Region file $path ended while reading its header")
         }
@@ -690,7 +690,7 @@ private fun readWholeFile(path: Path): ByteArray =
         val size = handle.size()
         require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: $path" }
         val bytes = ByteArray(size.toInt())
-        handle.readFullyAt(0L, bytes)
+        handle.readExactlyAt(0L, bytes)
         bytes
     }
 

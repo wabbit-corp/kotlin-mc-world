@@ -1,8 +1,9 @@
 package one.wabbit.mcworld.session
 
 import kotlinx.io.files.Path
-import one.wabbit.filesystem.CapabilitySupport
+import one.wabbit.filesystem.CapabilityGuarantee
 import one.wabbit.filesystem.EntryType
+import one.wabbit.filesystem.FileIdentity
 import one.wabbit.filesystem.FileHandle
 import one.wabbit.filesystem.Filesystem
 import one.wabbit.filesystem.ReplaceDurability
@@ -10,7 +11,7 @@ import one.wabbit.filesystem.SyncMode
 import one.wabbit.filesystem.FileRangeLock
 import one.wabbit.filesystem.LockKind
 import one.wabbit.filesystem.copyTo
-import one.wabbit.filesystem.readFullyAt
+import one.wabbit.filesystem.readExactlyAt
 import one.wabbit.filesystem.use
 import one.wabbit.filesystem.writeFullyAt
 import one.wabbit.mcworld.WorldJournalFormatException
@@ -410,8 +411,7 @@ class WorldWriteTransaction internal constructor(
         Filesystem.createDirectories(txBase)
         while (true) {
             val candidate = pathChildOf(txBase, "tx-${Random.nextLong().toULong().toString(16)}")
-            val metadata = Filesystem.stat(candidate, followSymlinks = false)
-            if (!metadata.exists) {
+            if (!Filesystem.exists(candidate, followSymlinks = false)) {
                 return candidate
             }
         }
@@ -420,8 +420,8 @@ class WorldWriteTransaction internal constructor(
     private fun classifyDurability(): WorldWriteDurability {
         val capabilities = Filesystem.capabilities()
         return if (
-            capabilities.fullSync != CapabilitySupport.UNSUPPORTED &&
-            capabilities.atomicReplace != CapabilitySupport.UNSUPPORTED &&
+            capabilities.fullSync != CapabilityGuarantee.UNAVAILABLE &&
+            capabilities.atomicReplace != CapabilityGuarantee.UNAVAILABLE &&
             capabilities.replaceDurability == ReplaceDurability.FULLY_DURABLE
         ) {
             WorldWriteDurability.STRONG
@@ -537,7 +537,7 @@ class WorldWriteTransaction internal constructor(
 
     private fun syncParentDirectoryIfSupported(path: Path) {
         val parent = pathParentOf(path) ?: return
-        if (Filesystem.capabilities().directorySync != CapabilitySupport.UNSUPPORTED) {
+        if (Filesystem.capabilities().directorySync != CapabilityGuarantee.UNAVAILABLE) {
             Filesystem.syncDirectory(parent)
         }
     }
@@ -552,7 +552,7 @@ class WorldWriteTransaction internal constructor(
         while (true) {
             val sequence = reserveJournalSequence(journalBase)
             val candidate = pathChildOf(journalBase, "tx-${formatJournalSequence(sequence)}")
-            if (!Filesystem.stat(candidate, followSymlinks = false).exists) {
+            if (!Filesystem.exists(candidate, followSymlinks = false)) {
                 return candidate
             }
         }
@@ -708,7 +708,7 @@ private fun readWholeFileIfPresent(path: Path): ByteArray? {
         val size = handle.size()
         require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: $path" }
         val bytes = ByteArray(size.toInt())
-        handle.readFullyAt(0L, bytes)
+        handle.readExactlyAt(0L, bytes)
         bytes
     }
 }
@@ -716,7 +716,7 @@ private fun readWholeFileIfPresent(path: Path): ByteArray? {
 internal fun recoverJournaledTransactions(world: WorldDirectory): WorldJournalRecoveryResult {
     return withWorldWriteLock(world.root) {
         val journalBase = pathChildOf(world.root, JOURNAL_DIRECTORY_NAME)
-        if (!Filesystem.stat(journalBase, followSymlinks = false).isDirectory) {
+        if (!Filesystem.exists(journalBase, followSymlinks = false) || !Filesystem.stat(journalBase, followSymlinks = false).isDirectory) {
             return@withWorldWriteLock WorldJournalRecoveryResult(
                 recoveredTransactions = 0,
                 appliedOperations = 0,
@@ -791,7 +791,7 @@ private fun atomicReplaceFromPath(
     target: Path,
     source: Path,
 ) {
-    Filesystem.atomicReplace(target) { handle, _ ->
+    Filesystem.atomicReplace(target) { handle ->
         Filesystem.openReadOnly(source).use { input ->
             input.copyTo(handle)
         }
@@ -800,7 +800,7 @@ private fun atomicReplaceFromPath(
 
 private fun syncParentDirectoryIfSupportedStatic(path: Path) {
     val parent = pathParentOf(path) ?: return
-    if (Filesystem.capabilities().directorySync != CapabilitySupport.UNSUPPORTED) {
+    if (Filesystem.capabilities().directorySync != CapabilityGuarantee.UNAVAILABLE) {
         Filesystem.syncDirectory(parent)
     }
 }
@@ -839,20 +839,29 @@ private inline fun <T> withWorldLock(
 }
 
 private fun capturePathState(path: Path): PathStateSnapshot {
+    if (!Filesystem.exists(path, followSymlinks = false)) {
+        return PathStateSnapshot(
+            type = null,
+            size = null,
+            fileIdentity = null,
+            modifiedAtEpochMillis = null,
+            contentFingerprint = null,
+        )
+    }
     val metadata = Filesystem.stat(path, followSymlinks = false)
     return PathStateSnapshot(
         type = metadata.type,
         size = metadata.size,
-        fileIdentity = metadata.fileIdentity?.key,
+        fileIdentity = metadata.fileIdentity,
         modifiedAtEpochMillis = metadata.modifiedAt?.toEpochMilliseconds(),
         contentFingerprint = computePathContentFingerprint(path, metadata),
     )
 }
 
 private data class PathStateSnapshot(
-    val type: EntryType,
+    val type: EntryType?,
     val size: Long?,
-    val fileIdentity: String?,
+    val fileIdentity: FileIdentity?,
     val modifiedAtEpochMillis: Long?,
     val contentFingerprint: ULong?,
 )
@@ -900,7 +909,7 @@ private fun reserveJournalSequence(journalBase: Path): Long {
                         1L
                     } else {
                         val bytes = ByteArray(size.toInt())
-                        handle.readFullyAt(0L, bytes)
+                        handle.readExactlyAt(0L, bytes)
                         bytes.decodeToString().trim().toLongOrNull()?.takeIf { it > 0L }
                             ?: throw WorldJournalFormatException("Invalid journal sequence counter in $sequencePath")
                     }

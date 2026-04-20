@@ -89,4 +89,4 @@ data class DimensionId(
     }
 }
 
-private fun pathExists(path: Path): Boolean = Filesystem.stat(path, followSymlinks = false).exists
+private fun pathExists(path: Path): Boolean = Filesystem.exists(path, followSymlinks = false)

@@ -3,7 +3,7 @@ package one.wabbit.mcworld.world
 import kotlinx.io.files.Path
 import one.wabbit.filesystem.Filesystem
 import one.wabbit.filesystem.ReadableFileHandle
-import one.wabbit.filesystem.readFullyAt
+import one.wabbit.filesystem.readExactlyAt
 import one.wabbit.filesystem.use
 import one.wabbit.mcworld.WorldDataFormatException
 import one.wabbit.mcworld.internal.path.pathChildOf
@@ -41,17 +41,17 @@ class WorldDirectory(
         val discovered = linkedSetOf(DimensionId.OVERWORLD)
 
         val netherRoot = DimensionId.THE_NETHER.canonicalStoragePathUnder(root)
-        if (Filesystem.stat(netherRoot, followSymlinks = false).isDirectory) {
+        if (Filesystem.exists(netherRoot, followSymlinks = false) && Filesystem.stat(netherRoot, followSymlinks = false).isDirectory) {
             discovered += DimensionId.THE_NETHER
         }
 
         val endRoot = DimensionId.THE_END.canonicalStoragePathUnder(root)
-        if (Filesystem.stat(endRoot, followSymlinks = false).isDirectory) {
+        if (Filesystem.exists(endRoot, followSymlinks = false) && Filesystem.stat(endRoot, followSymlinks = false).isDirectory) {
             discovered += DimensionId.THE_END
         }
 
         val dimensionsRoot = dimensionsDirectory
-        if (Filesystem.stat(dimensionsRoot, followSymlinks = false).isDirectory) {
+        if (Filesystem.exists(dimensionsRoot, followSymlinks = false) && Filesystem.stat(dimensionsRoot, followSymlinks = false).isDirectory) {
             for (namespaceRoot in Filesystem.list(dimensionsRoot)) {
                 if (!Filesystem.stat(namespaceRoot, followSymlinks = false).isDirectory) {
                     continue
@@ -179,7 +179,9 @@ class DimensionDirectory(
 
 private fun looksLikeDimensionRoot(path: Path): Boolean =
     listOf("region", "entities", "poi", "data").any { childName ->
-        Filesystem.stat(pathChildOf(path, childName), followSymlinks = false).isDirectory
+        val child = pathChildOf(path, childName)
+        Filesystem.exists(child, followSymlinks = false) &&
+            Filesystem.stat(child, followSymlinks = false).isDirectory
     }
 
 private fun readCompressedCompound(path: Path): CompoundTag? {
@@ -215,7 +217,7 @@ private fun readAllBytes(handle: ReadableFileHandle): ByteArray {
     val size = handle.size()
     require(size <= Int.MAX_VALUE.toLong()) { "File too large to read into memory: ${handle.path}" }
     val bytes = ByteArray(size.toInt())
-    handle.readFullyAt(0L, bytes)
+    handle.readExactlyAt(0L, bytes)
     return bytes
 }
 
@@ -226,7 +228,7 @@ private fun datFileName(name: String): String {
 }
 
 private fun listDatBasenames(directory: Path): List<String> {
-    if (!Filesystem.stat(directory, followSymlinks = false).isDirectory) {
+    if (!Filesystem.exists(directory, followSymlinks = false) || !Filesystem.stat(directory, followSymlinks = false).isDirectory) {
         return emptyList()
     }
     return Filesystem
